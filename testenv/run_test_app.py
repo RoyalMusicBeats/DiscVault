@@ -1,4 +1,5 @@
 """Starts the Blu-ray Backup app against the fake drive, plus the disc shelf control panel."""
+import io
 import json
 import os
 import re
@@ -6,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 sys.path.insert(0, "/app")
@@ -16,6 +17,7 @@ import fakedrive as fd
 
 CONTROL_PORT = int(os.environ.get("CONTROL_PORT", "3002"))
 CONTROL_PAGE = Path("/testenv/shelf.html").read_bytes()
+MAX_CONTROL_BODY = 8192
 
 app.CAPACITIES = {"25": 64 * fd.MB, "50": 128 * fd.MB, "100": 256 * fd.MB}
 banner = (b'<div style="background:#b45309;color:#fff;padding:6px 16px;text-align:center;font:600 14px sans-serif">'
@@ -103,6 +105,13 @@ def control(action, data):
 
 
 class Control(BaseHTTPRequestHandler):
+    timeout = 10
+
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self.rfile = io.BufferedReader(app.RequestReader(self.connection, self.timeout))
+
     def reply(self, status, body, kind="application/json"):
         self.send_response(status)
         self.send_header("Content-Type", kind)
@@ -121,10 +130,31 @@ class Control(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")) or 2) or b"{}")
+            lengths = self.headers.get_all("Content-Length", [])
+            if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1:
+                raise ValueError("Invalid Content-Length")
+            digits = lengths[0].strip(" \t")
+            if not re.fullmatch(r"[0-9]+", digits):
+                raise ValueError("Invalid Content-Length")
+            # Limit the significant digits before converting a peer-supplied integer.
+            digits = digits.lstrip("0")
+            if not digits:
+                raise ValueError("Invalid request size")
+            length = int(digits) if len(digits) <= len(str(MAX_CONTROL_BODY)) else MAX_CONTROL_BODY + 1
+            if length > MAX_CONTROL_BODY:
+                self.reply(413, b'{"error":"Request body too large"}')
+                return
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError("Incomplete request body")
+            data = json.loads(body)
+            if not isinstance(data, dict):
+                raise ValueError("Invalid request")
             control(self.path.removeprefix("/api/"), data)
             self.reply(200, b"{}")
-        except (ValueError, TypeError, OSError, KeyError) as exc:
+        except TimeoutError:
+            raise
+        except (ValueError, TypeError, OSError, KeyError, RecursionError) as exc:
             self.reply(400, json.dumps({"error": str(exc)}).encode())
 
     def log_message(self, *args):
@@ -134,7 +164,7 @@ class Control(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     with fd.locked() as state:
         fd.seed(state)
-    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", CONTROL_PORT), Control).serve_forever,
+    threading.Thread(target=app.BoundedHTTPServer(("0.0.0.0", CONTROL_PORT), Control).serve_forever,
                      daemon=True).start()
     app.interrupt_running_backups()
     app.BoundedHTTPServer(("0.0.0.0", app.PORT), app.Handler).serve_forever()
