@@ -1414,7 +1414,65 @@ def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
         finish_job("recovery", notify)
 
 
+class RequestReader(io.RawIOBase):
+    def __init__(self, connection, timeout):
+        super().__init__()
+        self.connection = connection
+        self.timeout = timeout
+        self.start_deadline()
+
+    def start_deadline(self):
+        self.deadline = time.monotonic() + self.timeout
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        # Buffered reads can refill repeatedly. Bound each refill by the time
+        # left for this phase, so incoming bytes never extend the deadline.
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Request read deadline exceeded")
+        self.connection.settimeout(remaining)
+        try:
+            return self.connection.recv_into(buffer)
+        finally:
+            self.connection.settimeout(self.timeout)
+
+
+class BoundedHTTPServer(ThreadingHTTPServer):
+    max_handlers = 32
+
+    def __init__(self, *args, **kwargs):
+        self.handler_slots = threading.BoundedSemaphore(self.max_handlers)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.handler_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.handler_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.handler_slots.release()
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 10
+
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self.request_reader = RequestReader(self.connection, self.timeout)
+        self.rfile = io.BufferedReader(self.request_reader)
+
     def log_message(self, format, *args):
         # Do not log request bodies or secrets.
         super().log_message(format, *args)
@@ -1539,7 +1597,11 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 8192:
                 raise ValueError("Invalid request size")
-            data = json.loads(self.rfile.read(length))
+            self.request_reader.start_deadline()
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError("Incomplete request body")
+            data = json.loads(body)
             if not isinstance(data, dict):
                 raise ValueError("Invalid request")
             if self.path == "/api/eject-disc":
@@ -1687,4 +1749,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     interrupt_running_backups()
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    BoundedHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

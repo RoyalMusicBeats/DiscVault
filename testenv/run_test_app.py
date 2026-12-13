@@ -137,4 +137,4 @@ if __name__ == "__main__":
     threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", CONTROL_PORT), Control).serve_forever,
                      daemon=True).start()
     app.interrupt_running_backups()
-    app.ThreadingHTTPServer(("0.0.0.0", app.PORT), app.Handler).serve_forever()
+    app.BoundedHTTPServer(("0.0.0.0", app.PORT), app.Handler).serve_forever()
