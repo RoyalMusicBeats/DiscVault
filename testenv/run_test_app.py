@@ -120,6 +120,11 @@ class Control(BaseHTTPRequestHandler):
             self.reply(404, b'{"error":"Not found"}')
 
     def do_POST(self):
+        # Require an unambiguous, non-safelisted type; this listener does not allow CORS preflight.
+        content_types = self.headers.get_all("Content-Type", [])
+        if len(content_types) != 1 or content_types[0].strip().lower() != "application/json":
+            self.reply(415, b'{"error":"Content-Type must be application/json"}')
+            return
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")) or 2) or b"{}")
             control(self.path.removeprefix("/api/"), data)
