@@ -6,23 +6,17 @@ DiscVault is a local web interface for backing up a directory to writable Blu-ra
 
 You need Linux, Docker with Compose, a compatible Blu-ray writer, and blank BD-R or BD-RE media. BD-XL media requires a compatible drive.
 
-1. Clone the repository and save this example as `compose.local.yaml` in the repository directory:
+1. Clone the repository and save this example as `compose.yaml` in the repository directory:
 
    ```yaml
    services:
-     discvault:
-       build: .
+     ghcr.io/royalmusicbeats/discvault:latest:
        ports:
-         - "127.0.0.1:3000:3000"
+         - "3000:3000"
        devices:
          - "/dev/sr0:/dev/sr0"
        volumes:
-         - type: bind
-           source: ./data
-           target: /source
-           read_only: true
-           bind:
-             create_host_path: false
+         - "./data:/source:ro"
          - "./work:/work"
          - "./config:/config"
        restart: unless-stopped
