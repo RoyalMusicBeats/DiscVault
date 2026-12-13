@@ -22,6 +22,51 @@ BLANK = """Media current: BD-R sequential recording
 Media status : is blank
 Media space  : 12219392s
 """
+
+
+class HTTPResourceLimitTests(unittest.TestCase):
+    def test_read_deadline_does_not_restart_on_progress(self):
+        connection = mock.Mock()
+        connection.recv_into.return_value = 1
+        with mock.patch.object(app.time, "monotonic", side_effect=[0, 3, 7, 10, 11, 12]):
+            reader = app.RequestReader(connection, 10)
+            buffer = bytearray(16)
+            self.assertEqual(reader.readinto(buffer), 1)
+            self.assertEqual(reader.readinto(buffer), 1)
+            with self.assertRaises(TimeoutError):
+                reader.readinto(buffer)
+            reader.start_deadline()
+            self.assertEqual(reader.readinto(buffer), 1)
+        self.assertEqual(connection.recv_into.call_count, 3)
+        self.assertEqual(connection.settimeout.call_args_list,
+                         [mock.call(7), mock.call(10), mock.call(3), mock.call(10),
+                          mock.call(9), mock.call(10)])
+
+    def test_handler_admission_releases_slots_on_completion_and_start_failure(self):
+        class SingleHandlerServer(app.BoundedHTTPServer):
+            max_handlers = 1
+
+        with SingleHandlerServer(("127.0.0.1", 0), app.Handler, bind_and_activate=False) as server:
+            with (mock.patch.object(app.ThreadingHTTPServer, "process_request") as start,
+                  mock.patch.object(server, "finish_request"),
+                  mock.patch.object(server, "shutdown_request") as close):
+                active, excess = object(), object()
+                address = ("127.0.0.1", 12345)
+                server.process_request(active, address)
+                server.process_request(excess, address)
+                start.assert_called_once_with(active, address)
+                close.assert_called_once_with(excess)
+                server.process_request_thread(active, address)
+
+                start.side_effect = RuntimeError("could not start worker")
+                with self.assertRaises(RuntimeError):
+                    server.process_request(excess, address)
+                start.side_effect = None
+                server.process_request(excess, address)
+                self.assertEqual(start.call_count, 3)
+                server.process_request_thread(excess, address)
+
+
 class BackupTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -912,7 +957,7 @@ class BackupTests(unittest.TestCase):
         history_id = app.start_backup_history("test")
         app.catalog_archive(history_id, archive, "", archive_hash)
         app.update_backup_history(history_id, 1, 1, "Complete")
-        server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        server = app.BoundedHTTPServer(("127.0.0.1", 0), app.Handler)
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -1174,7 +1219,7 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(tar.extractfile("./random.bin").read(), data)
 
     def test_http_status_and_validation(self):
-        server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        server = app.BoundedHTTPServer(("127.0.0.1", 0), app.Handler)
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
