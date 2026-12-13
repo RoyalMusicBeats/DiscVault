@@ -53,4 +53,8 @@ The example pulls the published image and exposes port 3000 on all host interfac
 - Incremental chains require every predecessor set and the same passphrase throughout. They reject links, special files, non-UTF-8 names, and unsupported directory renames. The config database is needed to extend chains, but full recovery remains possible without it.
 - Test restores and keep additional independent backups. Do not stop the container during a job; a forced stop can leave temporary files behind.
 
-Configure optional Telegram notifications in **Settings**. See the [full guide](GUIDE.md) for capacity planning, incremental limitations, Telegram setup, security, manual recovery of older full backups, and the fake-disc test environment.
+Configure optional Telegram notifications in **Settings**. See the [full guide](GUIDE.md) for capacity planning, incremental limitations, Telegram setup, security, and manual recovery of older full backups.
+
+## Issue branches
+
+When an issue is opened or reopened, GitHub Actions creates a branch named `issue-<number>-<title-slug>` from the current default branch. If that branch already exists, it is left unchanged. Branches are not automatically deleted when an issue closes, so unfinished work is preserved; delete a branch when it is no longer needed.

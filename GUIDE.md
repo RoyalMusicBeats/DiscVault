@@ -111,12 +111,3 @@ tar --extract --xz --file backup.tar.xz --directory restored
 For a privileged restore of Linux ownership, ACLs and extended attributes, add `--numeric-owner --same-owner --acls --xattrs` to the tar extraction command. Restore only trusted archives and inspect the destination before extracting. The archive stores the contents of the source directory under `.`.
 
 Older single-disc backups contain `backup.tar.xz` or `backup.tar.xz.gpg` and `SHA256SUMS` directly. For those discs, copy those files and run `sha256sum -c SHA256SUMS` before decrypting (if needed) and extracting.
-
-## Test environment (fake discs)
-
-`compose.test.yaml` starts a separate copy of the app with a fake optical drive, so you can try backups, rewrites and restores without real media. It never touches the real drive, `./data`, `./work` or `./config`; everything lives in `./testenv`. First create its runtime directories with `mkdir -p testenv/data testenv/work testenv/config testenv/discs`.
-
-- Start: `docker compose -f compose.test.yaml up -d --build`. Reset everything (fresh discs, work and config): `./testenv/reset.sh`.
-- App: <http://localhost:3001>. Disc shelf: <http://localhost:3002>. The shelf starts with eight discs (four 64 MB BD-R, two 64 MB BD-RE, two 128 MB BD-R); create more, **Insert** or **Eject** them, **Erase** a written BD-RE so it can be rewritten, or **Damage** a written disc to see verification and recovery errors.
-- Written BD-R discs are final, like real ones; the app refuses a disc that is not blank. When the app auto-ejects, the shelf shows the drive as empty.
-- The 25/50/100 GB capacity options are 64/128/256 MB here, and `./testenv/data` holds about 90 MB of sample files (create it with `python3 testenv/make_data.py`), so a full backup spans three discs.
