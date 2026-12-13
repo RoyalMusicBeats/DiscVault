@@ -27,9 +27,10 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 
-SOURCE = Path(os.environ.get("SOURCE_DIR", "/source"))
-WORK = Path(os.environ.get("WORK_DIR", "/work"))
+SOURCE = Path(os.environ.get("SOURCE_DIR", "/data"))
+WORK = Path(os.environ.get("WORK_DIR", "/temp"))
 CONFIG = Path(os.environ.get("CONFIG_DIR", "/config"))
+RECOVERY_DIR = Path(os.environ.get("RECOVERY_DIR", "/recovery"))
 DEVICE = os.environ.get("DISC_DEVICE", "/dev/sr0")
 PORT = int(os.environ.get("PORT", "3000"))
 PAGE = Path(__file__).with_name("index.html").read_bytes()
@@ -1401,9 +1402,12 @@ def run_recovery_worker(operation, path, *args):
 
 
 def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
+    recovery_staging = None
     try:
         if not WORK.is_dir():
             raise RuntimeError(f"Work directory {WORK} is not available.")
+        if not RECOVERY_DIR.is_dir():
+            raise RuntimeError(f"Recovery directory {RECOVERY_DIR} is not available.")
         check_cancelled()
         with tempfile.TemporaryDirectory(prefix="bluray-recovery-", dir=WORK) as tmp:
             root = Path(tmp)
@@ -1473,7 +1477,8 @@ def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
 
             plain, set_id, archive_name = read_set(0)
             update(phase="Restoring", message="Extracting the archive into a new recovery directory.")
-            extracted = root / "files"
+            recovery_staging = Path(tempfile.mkdtemp(prefix=".recovery-in-progress-", dir=RECOVERY_DIR))
+            extracted = recovery_staging / "files"
             extracted.mkdir()
             if archive_name.startswith(CHAIN_NAME):
                 header = run_recovery_worker("header", plain)
@@ -1490,18 +1495,22 @@ def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
                     run_recovery_worker("layer", layer, str(extracted), layer_set, predecessors,
                                         index == len(layers) - 1)
                 if selected_paths is not None:
-                    extracted = select_recovered_paths(extracted, selected_paths, root)
+                    selected = select_recovered_paths(extracted, selected_paths, recovery_staging)
+                    remove_recovery_path(extracted)
+                    selected.rename(extracted)
             else:
                 run_recovery_worker("full", plain, str(extracted),
                                     sorted(selected_paths) if selected_paths is not None else None)
             with lock:
                 check_cancelled()
-                destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=WORK))
+                destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=RECOVERY_DIR))
+                destination.rmdir()
                 try:
-                    extracted.rename(destination / "files")
+                    recovery_staging.rename(destination)
                 except OSError:
                     destination.rmdir()
                     raise
+                recovery_staging = None
                 update(phase="Complete", recovery_path=str(destination / "files"),
                        message=f"Recovery complete. Files are in {destination / 'files'}.")
     except JobCancelled:
@@ -1509,6 +1518,8 @@ def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
     except (OSError, RuntimeError, subprocess.SubprocessError, UnicodeError, tarfile.TarError, EOFError) as exc:
         update(phase="Failed", message=str(exc))
     finally:
+        if recovery_staging is not None:
+            remove_recovery_path(recovery_staging)
         finish_job("recovery", notify)
 
 

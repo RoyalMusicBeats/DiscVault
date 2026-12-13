@@ -11,10 +11,11 @@ services:
     volumes:
       - type: bind
         source: ./data
-        target: /source
+        target: /data
         read_only: true
         bind:
           create_host_path: false
-      - "./work:/work"
+      - "./temp:/temp"
       - "./config:/config"
+      - "./recovery:/recovery"
     restart: unless-stopped
