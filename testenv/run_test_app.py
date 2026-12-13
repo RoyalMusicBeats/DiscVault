@@ -129,6 +129,11 @@ class Control(BaseHTTPRequestHandler):
             self.reply(404, b'{"error":"Not found"}')
 
     def do_POST(self):
+        # Require an unambiguous, non-safelisted type; this listener does not allow CORS preflight.
+        content_types = self.headers.get_all("Content-Type", [])
+        if len(content_types) != 1 or content_types[0].strip().lower() != "application/json":
+            self.reply(415, b'{"error":"Content-Type must be application/json"}')
+            return
         try:
             lengths = self.headers.get_all("Content-Length", [])
             if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1:
