@@ -1,0 +1,18 @@
+name: bluray-test
+services:
+  backup:
+    build:
+      context: .
+      dockerfile: testenv/Dockerfile
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:3001:3001"
+      - "${BIND_ADDRESS:-0.0.0.0}:3002:3002"
+    volumes:
+      - type: bind
+        source: ./testenv/data
+        target: /source
+        read_only: true
+      - "./testenv/work:/work"
+      - "./testenv/config:/config"
+      - "./testenv/discs:/discs"
+    restart: unless-stopped

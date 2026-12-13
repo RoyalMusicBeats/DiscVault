@@ -1,0 +1,1115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blu-ray Backup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+      background: #070b19;
+      color: #edf2ff;
+      --muted: #9aa9c5;
+      --line: rgba(144, 170, 214, .18);
+      --surface: rgba(13, 22, 42, .88);
+      --cyan: #45d9ed;
+      --blue: #4775ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background:
+        radial-gradient(ellipse at 18% 8%, rgba(10, 106, 157, .2), transparent 34rem),
+        radial-gradient(ellipse at 86% 45%, rgba(48, 65, 173, .16), transparent 38rem),
+        linear-gradient(145deg, #070b19, #0a1021 58%, #070b19);
+    }
+    body::before {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      content: "";
+      pointer-events: none;
+      opacity: .38;
+      background-image:
+        radial-gradient(1px 1px at 10% 18%, #dceaff 99%, transparent),
+        radial-gradient(1px 1px at 78% 12%, #c4dcff 99%, transparent),
+        radial-gradient(1px 1px at 88% 73%, #c4dcff 99%, transparent),
+        radial-gradient(1px 1px at 42% 82%, #dceaff 99%, transparent),
+        radial-gradient(1px 1px at 64% 38%, #c4dcff 99%, transparent);
+      background-size: 340px 280px;
+    }
+    .topbar, main { position: relative; z-index: 1; }
+    .topbar {
+      height: 68px;
+      padding: 0 max(28px, calc((100vw - 1500px) / 2));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(144, 170, 214, .13);
+      background: rgba(5, 9, 22, .58);
+    }
+    .brand { display: inline-flex; align-items: center; gap: 11px; color: #f1f5ff; font-weight: 800; text-decoration: none; letter-spacing: -.02em; }
+    .brand-mark {
+      width: 29px;
+      height: 29px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(91, 220, 247, .7);
+      border-radius: 9px;
+      color: var(--cyan);
+      background: linear-gradient(145deg, rgba(47, 173, 228, .24), rgba(71, 117, 255, .16));
+      box-shadow: 0 0 20px rgba(49, 184, 232, .16);
+    }
+    .topbar-note, .status-pill { color: #a5b4ce; font-size: .72rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    .topbar-note { display: inline-flex; align-items: center; gap: 9px; }
+    .nav { display: flex; align-items: center; gap: 18px; }
+    .nav a { color: #a5b4ce; font-size: .9rem; font-weight: 700; text-decoration: none; }
+    .nav a[aria-current="page"] { color: var(--cyan); }
+    .nav a:focus-visible { outline: 2px solid #8ceeff; outline-offset: 4px; }
+    .nav button { min-height: 0; margin: 0; padding: 6px 9px; font-size: .8rem; }
+    a { color: #8bcfff; }
+    fieldset { border: 1px solid var(--line); border-radius: 9px; margin: 22px 0 0; padding: 2px 16px 16px; }
+    legend { color: #dce6f8; padding: 0 6px; font-size: .88rem; font-weight: 650; }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #55e2bf; box-shadow: 0 0 12px rgba(85, 226, 191, .75); }
+    main { max-width: 1500px; padding: 38px 28px 56px; margin: auto; }
+    .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-bottom: 22px; }
+    .eyebrow { margin: 0 0 12px; color: #7bb9ed; font-size: .72rem; font-weight: 800; letter-spacing: .17em; text-transform: uppercase; }
+    h1 { max-width: 700px; margin: 0; font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.02; letter-spacing: -.055em; }
+    h1 span { color: transparent; background: linear-gradient(90deg, #68bcff, #45e0d1); background-clip: text; -webkit-background-clip: text; }
+    .hero-copy { max-width: 650px; margin: 14px 0 0; color: var(--muted); line-height: 1.65; }
+    .hero-badge { flex: 0 0 auto; padding: 9px 13px; border: 1px solid rgba(89, 205, 235, .24); border-radius: 999px; color: #a7ddec; background: rgba(32, 99, 133, .13); font-size: .75rem; font-weight: 700; }
+    h2 { margin: 0 0 18px; font-size: 1.12rem; letter-spacing: -.02em; }
+    p { color: var(--muted); line-height: 1.55; }
+    .top-grid, .bottom-grid { display: grid; gap: 18px; }
+    .top-grid { grid-template-columns: minmax(0, 1.25fr) minmax(320px, .75fr); }
+    .bottom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 18px; }
+    .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+    .field-group { min-width: 0; }
+    .full-width { grid-column: 1 / -1; }
+    .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+    .form-actions button { margin-right: 0; }
+    .card {
+      min-width: 0;
+      padding: 25px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: linear-gradient(145deg, rgba(17, 29, 52, .91), var(--surface));
+      box-shadow: 0 18px 55px rgba(0, 0, 0, .2), inset 0 1px rgba(255, 255, 255, .025);
+      backdrop-filter: blur(14px);
+    }
+    .card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .card-heading h2 { margin-bottom: 0; }
+    .status-pill { padding: 7px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: .62rem; }
+    .status-pill.ready { color: #70ebc0; border-color: rgba(92, 221, 175, .35); background: rgba(48, 138, 106, .12); }
+    .status-pill.error { color: #ffbdad; border-color: rgba(242, 123, 108, .35); background: rgba(149, 58, 52, .12); }
+    label { display: block; margin: 20px 0 8px; color: #dce6f8; font-size: .88rem; font-weight: 650; }
+    select, input[type=password], input[type=text] {
+      width: 100%;
+      color: #f3f6ff;
+      background: #0a1223;
+      border: 1px solid rgba(139, 164, 205, .28);
+      border-radius: 9px;
+      padding: 12px 13px;
+      font: inherit;
+      font-size: .96rem;
+    }
+    select:focus, input:focus { outline: 2px solid rgba(69, 217, 237, .4); border-color: var(--cyan); }
+    .hint { margin: 8px 0 0; font-size: .83rem; }
+    .check { display: flex; gap: 10px; align-items: flex-start; line-height: 1.5; font-weight: 400; }
+    input[type=checkbox] { margin-top: 5px; accent-color: var(--cyan); }
+    button {
+      min-height: 44px;
+      border: 1px solid rgba(108, 205, 255, .28);
+      border-radius: 9px;
+      background: linear-gradient(100deg, #3e78f7, #29bdd3);
+      color: #061225;
+      font-size: .94rem;
+      font-weight: 800;
+      padding: 11px 18px;
+      cursor: pointer;
+      margin-top: 20px;
+      box-shadow: 0 8px 22px rgba(43, 125, 232, .2);
+    }
+    button:hover:not(:disabled) { filter: brightness(1.1); }
+    button:focus-visible { outline: 2px solid #8ceeff; outline-offset: 3px; }
+    button:disabled { opacity: .48; cursor: not-allowed; }
+    #phase, #recovery-phase { color: #8bcfff; font-weight: 750; }
+    #message, #recovery-message { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+    .warning { color: #f2d89e; }
+    .capacity-readout { display: flex; align-items: baseline; gap: 10px; margin: 26px 0 12px; }
+    #capacity-value { color: #f1f5ff; font-size: clamp(2.8rem, 5vw, 4rem); line-height: 1; letter-spacing: -.06em; font-weight: 800; }
+    .capacity-unit { color: #a8b8d3; font-size: .95rem; }
+    .capacity-track { height: 8px; overflow: hidden; border-radius: 999px; background: rgba(121, 145, 180, .17); }
+    #capacity-fill { width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #4775ff, #45d9ed); box-shadow: 0 0 18px rgba(69, 217, 237, .4); transition: width .3s ease; }
+    #disc-capacity { margin: 18px 0 4px; color: #dbe7fb; font-weight: 650; }
+    #media-type { margin: 4px 0 0; font-size: .84rem; }
+    .disc-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+    .disc { width: 43px; height: 43px; border: 2px solid #526480; border-radius: 50%; display: grid; place-items: center; color: #aebbd2; font-size: .72rem; font-weight: 700; background: rgba(5, 11, 24, .45); }
+    .disc.written { border-color: #65ddb2; background: rgba(34, 111, 84, .38); color: #c8ffe3; box-shadow: 0 0 14px rgba(92, 221, 175, .1); }
+    #disc-summary { font-weight: 750; color: #eef3ff; }
+    .secondary { background: rgba(66, 94, 139, .2); color: #dce8ff; box-shadow: none; }
+    .history-card { margin-top: 18px; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: #a5b4ce; font-size: .78rem; }
+    td { color: #dce6f8; font-size: .9rem; }
+    .disc-prompt { padding: 15px; border: 1px solid rgba(69, 217, 237, .4); border-radius: 9px; color: #d9faff; background: rgba(32, 99, 133, .2); font-weight: 750; }
+    .event-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
+    .event-grid legend { grid-column: 1 / -1; }
+    .event-grid label { margin: 12px 0 6px; }
+    .catalog-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+    .catalog-search-row label { margin-top: 12px; }
+    .catalog-search-row button { margin-bottom: 0; }
+    .preflight-status { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .job-log { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #b6c8e5; }
+    progress { width: 100%; accent-color: var(--cyan); }
+    @media (max-width: 760px) {
+      .topbar { height: auto; min-height: 60px; padding: 12px 20px; flex-wrap: wrap; gap: 12px; }
+      .nav { gap: 10px; flex-wrap: wrap; }
+      .nav a { font-size: .8rem; }
+      .topbar-note { display: none; }
+      main { padding: 38px 20px 52px; }
+      .hero { align-items: flex-start; flex-direction: column; gap: 18px; }
+      .top-grid, .bottom-grid { grid-template-columns: 1fr; }
+      .field-grid, .event-grid { grid-template-columns: 1fr; }
+      .event-grid legend, .full-width { grid-column: auto; }
+      .catalog-search-row { grid-template-columns: 1fr; }
+      .card { padding: 21px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">
+    <span class="brand-mark" aria-hidden="true">✦</span>
+    <span>Blu-ray Backup</span>
+  </a>
+  <nav class="nav" aria-label="Main navigation">
+    <a id="backup-link" href="/">Backup</a>
+    <a id="recovery-link" href="/recover">Recovery</a>
+    <a id="settings-link" href="/settings">Settings</a>
+  </nav>
+</header>
+<main>
+  <div id="backup-view">
+  <section class="hero">
+    <div>
+      <p class="eyebrow">YOUR OFFLINE ARCHIVE</p>
+      <h1>Backup</h1>
+      <p class="hero-copy">Compress, encrypt, and verify your backup across physical Blu-ray media. Your files stay on your hardware.</p>
+    </div>
+    <span class="hero-badge">● &nbsp; PRIVATE BY DESIGN</span>
+  </section>
+  <div class="top-grid">
+  <form class="card" id="backup-form">
+    <div class="card-heading">
+      <div><p class="eyebrow">BACKUP SETUP</p><h2>New backup</h2></div>
+      <span class="status-pill">STEP 01</span>
+    </div>
+    <div class="field-grid">
+      <div class="field-group">
+        <label for="capacity">Maximum part size</label>
+        <select id="capacity">
+          <option value="25">25 GB</option>
+          <option value="50">50 GB</option>
+          <option value="100">100 GB</option>
+        </select>
+        <p class="hint">The archive is split to fit the detected blank disc, up to this limit.</p>
+      </div>
+      <div class="field-group">
+        <label for="set-id">Backup set identifier</label>
+        <input id="set-id" type="text" maxlength="16" pattern="[A-Za-z0-9_\-]{1,16}" required>
+        <p class="hint">Defaults to today's date (day-month-year). Change it if creating another set on the same day. This identifier and each disc number are written onto every disc.</p>
+      </div>
+      <div class="field-group">
+        <label for="incremental-mode">Backup type</label>
+        <select id="incremental-mode">
+          <option value="full">Independent full backup</option>
+          <option value="base">Start a new incremental chain (full base)</option>
+          <option value="incremental">Add to an existing incremental chain</option>
+        </select>
+        <p class="hint">Incremental recovery requires every earlier set. Links, special files, non-UTF-8 names and directory renames are not supported. Use the same passphrase for the whole chain.</p>
+      </div>
+      <div class="field-group" id="incremental-base-fields" hidden>
+        <label for="incremental-base">Completed predecessor</label>
+        <select id="incremental-base"><option value="">Select a predecessor</option></select>
+      </div>
+      <div class="field-group full-width">
+        <label for="passphrase">Encryption passphrase (optional)</label>
+        <input id="passphrase" type="password" autocomplete="new-password" placeholder="Leave empty for no encryption">
+        <p class="hint">Enter it once for this backup set. AES-256 encrypts the complete archive before it is split across discs. The passphrase is not saved; keep it safe because it cannot be recovered.</p>
+      </div>
+    </div>
+    <label class="check"><input id="auto-eject" type="checkbox" checked> Eject each disc after it has been verified.</label>
+    <div class="full-width">
+      <h2>Preflight checks</h2>
+      <p id="backup-preflight" class="preflight-status" role="status">Checking readiness...</p>
+      <div class="form-actions"><button id="backup-preflight-check" class="secondary" type="button">Recheck readiness</button></div>
+    </div>
+    <label class="check warning full-width"><input id="confirmed" type="checkbox" required> I have inserted a blank Blu-ray disc and understand that writing erases all existing data on a rewritable BD-RE disc.</label>
+    <div class="form-actions full-width"><button id="submit" type="submit">Start backup</button></div>
+  </form>
+  <section class="card capacity-card" aria-labelledby="capacity-heading">
+    <div class="card-heading">
+      <div><p class="eyebrow">LIVE DRIVE READ</p><h2 id="capacity-heading">Disc capacity</h2></div>
+      <span id="drive-pill" class="status-pill">CHECKING</span>
+    </div>
+    <div class="capacity-readout"><strong id="capacity-value">--</strong><span class="capacity-unit">GB available</span></div>
+    <div class="capacity-track" aria-hidden="true"><div id="capacity-fill"></div></div>
+    <p id="disc-capacity" role="status">Reading the optical drive...</p>
+    <p id="media-type">Insert a blank BD-R or BD-RE to read its available capacity.</p>
+    <p class="hint">Capacity is read from the drive. The actual archive part size is adjusted to fit the available space.</p>
+  </section>
+  </div>
+  <div class="bottom-grid">
+  <section class="card" aria-labelledby="plan-heading">
+    <h2 id="plan-heading">Disc estimate</h2>
+    <p id="estimate" role="status">Measuring source data...</p>
+    <p id="disc-summary"></p>
+    <div id="disc-list" class="disc-list" aria-hidden="true"></div>
+    <p class="hint">The estimate uses the uncompressed size of regular source files. Compression, encryption, image overhead and actual disc capacity affect the final count. The exact count appears after the archive is created.</p>
+    <button class="secondary" id="rescan" type="button">Recalculate source size</button>
+  </section>
+  <section class="card" aria-live="polite">
+    <div class="card-heading">
+      <div><p class="eyebrow">JOB MONITOR</p><h2>Backup status</h2></div>
+      <span class="status-pill">STEP 02</span>
+    </div>
+    <div id="phase">Connecting...</div>
+    <p id="set-status"></p>
+    <p id="message"></p>
+    <progress id="backup-progress" hidden></progress>
+    <p id="backup-timing" class="hint"></p>
+    <p id="backup-notification-status" class="hint"></p>
+    <p id="backup-history-error" class="warning"></p>
+    <p id="backup-drive-warning" class="warning"></p>
+    <button id="next-disc" type="button" hidden>Blank disc inserted — continue</button>
+    <button id="backup-cancel" class="secondary" type="button" hidden>Cancel job</button>
+    <details><summary>Job log</summary><pre id="backup-log" class="job-log"></pre></details>
+  </section>
+  </div>
+  <section class="card history-card" aria-labelledby="history-heading">
+    <div class="card-heading">
+      <div><p class="eyebrow">BACKUP RECORDS</p><h2 id="history-heading">Backup history</h2></div>
+    </div>
+    <p id="history-message" role="status">Loading backup history...</p>
+    <div class="table-scroll">
+      <table id="history-table" hidden>
+        <thead><tr><th scope="col">Set</th><th scope="col">Started</th><th scope="col">Verified discs</th><th scope="col">Outcome</th></tr></thead>
+        <tbody id="history-rows"></tbody>
+      </table>
+    </div>
+    <p class="hint">History is recorded from the time this feature was enabled. Disc counts show verified discs, not just burns.</p>
+  </section>
+  </div>
+  <div id="recovery-view" hidden>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">YOUR OFFLINE ARCHIVE</p>
+        <h1>Recover <span>your data.</span></h1>
+        <p class="hero-copy">Read and verify your backup discs, then restore their contents to a new directory.</p>
+      </div>
+    </section>
+    <div class="top-grid">
+      <form class="card" id="recovery-form">
+        <div class="card-heading">
+          <div><p class="eyebrow">RECOVERY SETUP</p><h2>Recover from discs</h2></div>
+          <span class="status-pill">STEP 01</span>
+        </div>
+        <p>Insert disc 1 of a backup set. The service will ask for the remaining discs in order.</p>
+        <div class="field-grid">
+          <div class="field-group">
+            <label for="recovery-passphrase">Encryption passphrase</label>
+            <input id="recovery-passphrase" type="password" autocomplete="current-password" placeholder="Leave empty for an unencrypted backup">
+            <p class="hint">Enter the original passphrase for an encrypted set. It is not saved.</p>
+          </div>
+        <fieldset class="full-width">
+          <legend>Selective recovery (optional)</legend>
+          <div class="catalog-search-row">
+            <div class="field-group">
+              <label for="catalog-search">Search archived files</label>
+              <input id="catalog-search" type="text" maxlength="256" placeholder="Search file or folder names">
+            </div>
+            <button id="catalog-search-button" class="secondary" type="button">Search catalog</button>
+          </div>
+          <div class="catalog-search-row">
+            <div class="field-group">
+              <label for="browse-backup">Or browse a backup</label>
+              <select id="browse-backup"><option value="">Select a completed backup</option></select>
+            </div>
+            <button id="browse-button" class="secondary" type="button">Browse</button>
+          </div>
+          <p id="browse-path" class="hint" role="status"></p>
+          <div id="browse-results"></div>
+          <p id="catalog-status" class="hint" role="status">Search or browse to select files or folders from one completed backup. Leave empty to recover the whole disc set.</p>
+          <p id="catalog-selected" class="hint"></p>
+          <div id="catalog-results"></div>
+          <div class="form-actions"><button id="catalog-clear" class="secondary" type="button">Clear selection</button></div>
+        </fieldset>
+        <div class="full-width">
+          <h2>Preflight checks</h2>
+          <p id="recovery-preflight" class="preflight-status" role="status">Checking readiness...</p>
+          <div class="form-actions"><button id="recovery-preflight-check" class="secondary" type="button">Recheck readiness</button></div>
+        </div>
+        <label class="check warning full-width"><input id="recovery-confirmed" type="checkbox" required> I trust this backup and understand its contents will be extracted into the work directory.</label>
+        <div class="form-actions full-width"><button id="recover-submit" type="submit">Start recovery</button></div>
+        <p class="hint full-width">Requires discs with DISC-ID.txt. Older backups can be restored using the manual instructions in the README.</p>
+        </div>
+      </form>
+      <section class="card" aria-live="polite">
+        <div class="card-heading">
+          <div><p class="eyebrow">JOB MONITOR</p><h2>Recovery status</h2></div>
+          <span class="status-pill">STEP 02</span>
+        </div>
+        <div id="recovery-phase">Connecting...</div>
+        <p id="recovery-set-status"></p>
+        <p id="recovery-disc-prompt" class="disc-prompt" hidden></p>
+        <p id="recovery-message"></p>
+        <progress id="recovery-progress" hidden></progress>
+        <p id="recovery-timing" class="hint"></p>
+        <p id="recovery-notification-status" class="hint"></p>
+        <button id="recovery-next-disc" type="button" hidden>Disc inserted — continue</button>
+        <button id="recovery-cancel" class="secondary" type="button" hidden>Cancel job</button>
+        <details><summary>Job log</summary><pre id="recovery-log" class="job-log"></pre></details>
+        <p class="hint">Files are restored into a new private directory under the configured work folder. With the default container user, accessing it on the host requires administrator privileges. Checksums detect corruption, not malicious tampering.</p>
+      </section>
+    </div>
+  </div>
+  <div id="settings-view" hidden>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">YOUR OFFLINE ARCHIVE</p>
+        <h1>Settings</h1>
+        <p class="hero-copy">Configure Telegram notifications and choose which events to receive.</p>
+      </div>
+    </section>
+    <div class="top-grid">
+      <form class="card" id="settings-form">
+        <div class="card-heading">
+          <div><p class="eyebrow">NOTIFICATIONS</p><h2>Telegram</h2></div>
+        </div>
+        <div class="field-grid">
+          <label class="check full-width"><input type="checkbox" id="telegram-enabled"> Enable Telegram notifications</label>
+          <div class="field-group">
+            <label for="telegram-token">Bot token</label>
+            <input id="telegram-token" type="password" autocomplete="off" placeholder="Enter your bot token">
+            <p id="token-hint" class="hint">The token is saved privately and is not shown again.</p>
+          </div>
+          <div class="field-group">
+            <label for="telegram-chat">Chat ID or channel username</label>
+            <input id="telegram-chat" type="text" autocomplete="off" placeholder="e.g. 123456789 or @channel">
+          </div>
+          <label class="check full-width"><input type="checkbox" id="telegram-clear-token"> Remove the saved token</label>
+          <fieldset class="event-grid full-width">
+            <legend>Send notifications for</legend>
+            <label class="check"><input type="checkbox" id="event-backup-complete"> Backup completed</label>
+            <label class="check"><input type="checkbox" id="event-backup-failed"> Backup failed</label>
+            <label class="check"><input type="checkbox" id="event-recovery-complete"> Recovery completed</label>
+            <label class="check"><input type="checkbox" id="event-recovery-failed"> Recovery failed</label>
+            <label class="check"><input type="checkbox" id="event-backup-disc-needed"> Backup needs a disc</label>
+            <label class="check"><input type="checkbox" id="event-recovery-disc-needed"> Recovery needs a disc</label>
+          </fieldset>
+          <div class="form-actions full-width">
+            <button id="settings-submit" type="submit" disabled>Save settings</button>
+            <button id="telegram-test" class="secondary" type="button" disabled>Send test notification</button>
+          </div>
+          <p class="hint full-width">The test uses the saved bot token and chat ID. Save changes before testing.</p>
+          <p id="settings-message" class="full-width" role="status" aria-live="polite"></p>
+        </div>
+      </form>
+      <section class="card">
+        <h2>Optical drive</h2>
+        <p>Eject the disc in the drive when no backup or recovery is running.</p>
+        <button id="eject-disc" class="secondary" type="button">Eject disc</button>
+        <p id="eject-message" role="status" aria-live="polite"></p>
+        <h2>About notifications</h2>
+        <p>Notifications include the job type and outcome; disc reminders also include the set ID and disc number. They never include your passphrase or file names.</p>
+        <p>Settings are saved in the config directory. The bot token is stored in a private file, but is not encrypted. Anyone who can reach this web UI can change these settings.</p>
+        <p class="hint">The container needs internet access to Telegram. See the README for bot setup and chat ID instructions.</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+  const apiFetch = (url, options) => fetch(url, options);
+  const form = document.querySelector('#backup-form');
+  const button = document.querySelector('#submit');
+  const phase = document.querySelector('#phase');
+  const message = document.querySelector('#message');
+  const capacity = document.querySelector('#capacity');
+  const setId = document.querySelector('#set-id');
+  const incrementalMode = document.querySelector('#incremental-mode');
+  const incrementalBase = document.querySelector('#incremental-base');
+  incrementalMode.addEventListener('change', () => {
+    const active = incrementalMode.value === 'incremental';
+    document.querySelector('#incremental-base-fields').hidden = !active;
+    incrementalBase.required = active;
+  });
+  const setStatus = document.querySelector('#set-status');
+  const discCapacity = document.querySelector('#disc-capacity');
+  const capacityValue = document.querySelector('#capacity-value');
+  const capacityFill = document.querySelector('#capacity-fill');
+  const mediaType = document.querySelector('#media-type');
+  const drivePill = document.querySelector('#drive-pill');
+  const estimate = document.querySelector('#estimate');
+  const summary = document.querySelector('#disc-summary');
+  const discs = document.querySelector('#disc-list');
+  const rescan = document.querySelector('#rescan');
+  const nextDisc = document.querySelector('#next-disc');
+  function renderJobDetails(job, status) {
+    const active = status.job_type === job;
+    const progress = document.querySelector(`#${job}-progress`);
+    const timing = document.querySelector(`#${job}-timing`);
+    const cancel = document.querySelector(`#${job}-cancel`);
+    progress.hidden = !active || !status.running || status.progress_total === null;
+    if (!progress.hidden) {
+      progress.max = status.progress_total || 1;
+      progress.value = status.progress_done || 0;
+    }
+    timing.textContent = active && status.running
+      ? `Phase elapsed: ${status.phase_elapsed_seconds}s. ${status.phase_eta_seconds === null ? 'Time remaining: not available.' : `Estimated remaining: ${status.phase_eta_seconds}s.`}`
+      : '';
+    cancel.hidden = !active || !status.running || ['Complete', 'Failed', 'Cancelled'].includes(status.phase);
+    cancel.disabled = status.cancel_requested;
+    cancel.textContent = status.cancel_requested ? 'Cancellation requested' : 'Cancel job';
+    document.querySelector(`#${job}-log`).textContent = active
+      ? status.job_log.map(entry => `${entry.time} ${entry.phase}: ${entry.message}`).join('\n') : '';
+  }
+  for (const job of ['backup', 'recovery']) {
+    document.querySelector(`#${job}-cancel`).addEventListener('click', async () => {
+      if (!window.confirm('Cancel this job? An active burn will finish and be verified first. A partially written disc may be unusable.')) return;
+      try {
+        const response = await apiFetch('/api/cancel', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({confirmed: true})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not cancel job.');
+        document.querySelector(`#${job === 'backup' ? 'message' : 'recovery-message'}`).textContent = result.message;
+      } catch (error) {
+        document.querySelector(`#${job === 'backup' ? 'message' : 'recovery-message'}`).textContent = error.message;
+      }
+    });
+  }
+  let sourceBytes = null;
+  let written = 0;
+  let actualTotal = null;
+  let continuing = false;
+  let submitting = false;
+  let lastDiscProbe = 0;
+  let probingDisc = false;
+  let lastDetectedAvailable = null;
+  const preflightVersion = {backup: 0, recovery: 0};
+  const today = new Date();
+  setId.value = `${today.getDate()}-${today.getMonth() + 1}-${today.getFullYear()}`;
+  async function checkPreflight(job, selectedCapacity) {
+    const output = document.querySelector(`#${job}-preflight`);
+    const check = document.querySelector(`#${job}-preflight-check`);
+    const version = ++preflightVersion[job];
+    check.disabled = true;
+    output.textContent = 'Checking drive and work space...';
+    try {
+      const query = new URLSearchParams({job, capacity: selectedCapacity || ''});
+      const response = await apiFetch(`/api/preflight?${query}`, {cache: 'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not check readiness.');
+      const freeGb = result.work_free_bytes / 1_000_000_000;
+      const freeSpace = freeGb > 0 && freeGb < 0.01
+        ? `<${(0.01).toLocaleString(undefined, {maximumFractionDigits: 2})}`
+        : freeGb.toLocaleString(undefined, {maximumFractionDigits: 2});
+      const lines = [
+        result.drive_ready ? 'Drive: ready.' : result.drive_error,
+        result.work_error || `Work space free: ${freeSpace} GB.`
+      ];
+      if (result.source_error) lines.push(result.source_error);
+      if (job === 'backup' && result.estimated_work_bytes !== null) {
+        lines.push(`Estimated work space needed: ${result.estimated_work_bytes.toLocaleString()} bytes (based on uncompressed source size and disc staging).`);
+        lines.push('Actual use depends on compression, archive overhead, and disc size; this estimate is not a guarantee.');
+        if (result.work_free_bytes !== null && result.work_free_bytes < result.estimated_work_bytes) {
+          lines.push('Warning: available work space is below the estimate.');
+        }
+      } else if (job === 'recovery') {
+        lines.push('Required recovery space is unknown until the archive is restored; allow room for the archive, disc parts, and extracted files.');
+        if (result.work_free_bytes === 0) lines.push('Warning: no free work space is reported.');
+      }
+      if (version === preflightVersion[job]) output.textContent = lines.join('\n');
+      return result;
+    } catch (error) {
+      if (version === preflightVersion[job]) output.textContent = error.message;
+      throw error;
+    } finally {
+      if (version === preflightVersion[job]) check.disabled = false;
+    }
+  }
+  function invalidateBackupPreflight() {
+    preflightVersion.backup++;
+    document.querySelector('#backup-preflight').textContent = 'Capacity changed. Recheck readiness before starting.';
+    document.querySelector('#backup-preflight-check').disabled = false;
+  }
+  async function preflightBeforeStart(job, selectedCapacity) {
+    const result = await checkPreflight(job, selectedCapacity);
+    if (!result.drive_ready || result.work_error || result.source_error) {
+      throw new Error('Resolve the preflight errors above and recheck readiness.');
+    }
+    const insufficient = job === 'backup'
+      ? result.work_free_bytes < result.estimated_work_bytes
+      : result.work_free_bytes === 0;
+    const warning = job === 'backup' ? 'Available work space is below the estimate.' : 'No free work space is reported.';
+    if (insufficient && !window.confirm(`${warning} The job may fail. Continue anyway?`)) {
+      throw new Error('Job not started. Free work space and try again.');
+    }
+  }
+  function renderDiscs() {
+    discs.replaceChildren();
+    if (sourceBytes === null && actualTotal === null) {
+      summary.textContent = `${written} disc${written === 1 ? '' : 's'} written and verified in the current backup.`;
+      return;
+    }
+    let estimatedTotal = null;
+    if (sourceBytes !== null) {
+      estimatedTotal = Math.max(1, Math.ceil(sourceBytes / (Number(capacity.value) * 1_000_000_000)));
+      estimate.textContent = `${(sourceBytes / 1_000_000_000).toLocaleString(undefined, {maximumFractionDigits: 2})} GB (${sourceBytes.toLocaleString()} bytes) of source data; approximately ${estimatedTotal.toLocaleString()} ${capacity.value} GB disc${estimatedTotal === 1 ? '' : 's'} estimated.`;
+    }
+    const count = actualTotal === null ? estimatedTotal : actualTotal;
+    summary.textContent = actualTotal === null
+      ? `${written} written and verified / approximately ${count.toLocaleString()} estimated`
+      : `${written} of ${count.toLocaleString()} discs written and verified`;
+    for (let i = 0; i < Math.min(count, 100); i++) {
+      const disc = document.createElement('span');
+      disc.className = `disc${i < written ? ' written' : ''}`;
+      disc.textContent = i < written ? '✓' : String(i + 1);
+      discs.append(disc);
+    }
+    if (count > 100) summary.textContent += ' (showing first 100 discs)';
+  }
+  async function measureSource() {
+    rescan.disabled = true;
+    sourceBytes = null;
+    estimate.textContent = 'Measuring source data...';
+    renderDiscs();
+    try {
+      const response = await apiFetch('/api/source-size', {cache: 'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not measure source data.');
+      sourceBytes = result.bytes;
+      renderDiscs();
+    } catch (error) {
+      estimate.textContent = error.message;
+    } finally {
+      rescan.disabled = false;
+    }
+  }
+  async function measureDiscCapacity(autoSelect) {
+    if (probingDisc || Date.now() - lastDiscProbe < 10000) return;
+    probingDisc = true;
+    lastDiscProbe = Date.now();
+    drivePill.textContent = 'READING';
+    try {
+      const response = await apiFetch('/api/disc-info', {cache: 'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not read disc capacity.');
+      const available = result.available_bytes;
+      const gigabytes = available / 1_000_000_000;
+      capacityValue.textContent = gigabytes.toLocaleString(undefined, {maximumFractionDigits: 2});
+      discCapacity.textContent = `${gigabytes.toLocaleString(undefined, {maximumFractionDigits: 2})} GB available on blank media.`;
+      mediaType.textContent = result.media;
+      if (result.overwrite) discCapacity.textContent = `WARNING: this ${result.media} contains data. Backing up will overwrite it. ${discCapacity.textContent}`;
+      capacityFill.style.width = `${Math.min(available / 100_000_000_000 * 100, 100)}%`;
+      drivePill.textContent = 'READY';
+      drivePill.className = 'status-pill ready';
+      if (autoSelect && !submitting && available !== lastDetectedAvailable) {
+        const selected = available >= 60_000_000_000 ? '100' : available >= 35_000_000_000 ? '50' : '25';
+        if (capacity.value !== selected) invalidateBackupPreflight();
+        capacity.value = selected;
+        renderDiscs();
+      }
+      lastDetectedAvailable = available;
+    } catch (error) {
+      capacityValue.textContent = '--';
+      capacityFill.style.width = '0%';
+      discCapacity.textContent = error.message.split('\n')[0];
+      mediaType.textContent = 'Insert a blank BD-R or BD-RE. Capacity will be refreshed automatically.';
+      drivePill.textContent = 'NO BLANK DISC';
+      drivePill.className = 'status-pill error';
+      lastDetectedAvailable = null;
+    } finally {
+      probingDisc = false;
+    }
+  }
+  capacity.addEventListener('change', () => {
+    invalidateBackupPreflight();
+    renderDiscs();
+  });
+  rescan.addEventListener('click', measureSource);
+  async function refresh() {
+    try {
+      const response = await apiFetch('/api/status', {cache: 'no-store'});
+      if (!response.ok) throw new Error('Status request failed');
+      const status = await response.json();
+      phase.textContent = status.phase;
+      message.textContent = status.message;
+      document.querySelector('#backup-notification-status').textContent =
+        status.notification_message || status.telegram_settings_error || '';
+      document.querySelector('#backup-history-error').textContent = status.history_error || '';
+      document.querySelector('#backup-drive-warning').textContent = status.drive_warning || '';
+      renderJobDetails('backup', status);
+      setStatus.textContent = status.backup_set_id
+        ? `Backup set ${status.backup_set_id}${status.current_disc && status.discs_total
+          ? ` — disc ${status.current_disc} out of ${status.discs_total}` : ''}`
+        : '';
+      written = status.discs_written;
+      actualTotal = status.discs_total;
+      if (status.running && status.disc_capacity) capacity.value = status.disc_capacity;
+      renderDiscs();
+      if (!status.running && !submitting) measureDiscCapacity(true);
+      button.disabled = status.running || submitting;
+      capacity.disabled = status.running || submitting;
+      nextDisc.hidden = !status.waiting_for_disc || status.job_type !== 'backup';
+      nextDisc.disabled = continuing;
+    } catch (error) {
+      phase.textContent = 'Disconnected';
+      message.textContent = 'Cannot reach the backup service. Check the container logs.';
+      button.disabled = true;
+      nextDisc.hidden = true;
+    }
+  }
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    submitting = true;
+    button.disabled = true;
+    const selectedCapacity = capacity.value;
+    capacity.disabled = true;
+    try {
+      await preflightBeforeStart('backup', selectedCapacity);
+      const response = await apiFetch('/api/backup', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          capacity: selectedCapacity,
+          set_id: setId.value,
+          passphrase: document.querySelector('#passphrase').value,
+          auto_eject: document.querySelector('#auto-eject').checked,
+          incremental_mode: incrementalMode.value,
+          ...(incrementalMode.value === 'incremental' ? {incremental_base_id: Number(incrementalBase.value)} : {}),
+          confirmed: document.querySelector('#confirmed').checked
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not start backup');
+      document.querySelector('#passphrase').value = '';
+      document.querySelector('#confirmed').checked = false;
+      submitting = false;
+      await refresh();
+    } catch (error) {
+      phase.textContent = 'Unable to start';
+      message.textContent = error.message;
+      submitting = false;
+      button.disabled = false;
+      capacity.disabled = false;
+    }
+  });
+  document.querySelector('#backup-preflight-check').addEventListener('click', () => {
+    checkPreflight('backup', capacity.value).catch(error => console.error('Preflight check failed:', error.message));
+  });
+  nextDisc.addEventListener('click', async () => {
+    continuing = true;
+    nextDisc.disabled = true;
+    try {
+      const response = await apiFetch('/api/next-disc', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({confirmed: true})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not continue backup');
+      await refresh();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      continuing = false;
+      nextDisc.disabled = false;
+    }
+  });
+  async function refreshHistory() {
+    const historyMessage = document.querySelector('#history-message');
+    const historyTable = document.querySelector('#history-table');
+    try {
+      const response = await apiFetch('/api/backup-history', {cache: 'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not load backup history.');
+      const rows = document.querySelector('#history-rows');
+      rows.replaceChildren();
+      const selectedBase = incrementalBase.value;
+      incrementalBase.replaceChildren(new Option('Select a predecessor', ''));
+      for (const backup of result.backups) {
+        if (backup.chain_eligible) {
+          incrementalBase.add(new Option(`${backup.set_id} — ${new Date(backup.started_at).toLocaleString()}`, String(backup.id)));
+        }
+        const row = document.createElement('tr');
+        const values = [
+          backup.set_id,
+          new Date(backup.started_at).toLocaleString(),
+          `${backup.discs_verified} / ${backup.discs_total === null ? 'unknown' : backup.discs_total}`,
+          backup.outcome
+        ];
+        for (const value of values) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        }
+        incrementalBase.value = selectedBase;
+        rows.append(row);
+      }
+      historyTable.hidden = result.backups.length === 0;
+      historyMessage.textContent = result.backups.length ? '' : 'No backups recorded yet.';
+    } catch (error) {
+      historyTable.hidden = true;
+      historyMessage.textContent = error.message;
+    }
+  }
+  const isRecovery = location.pathname === '/recover';
+  const isSettings = location.pathname === '/settings';
+  document.querySelector('#backup-view').hidden = isRecovery || isSettings;
+  document.querySelector('#recovery-view').hidden = !isRecovery;
+  document.querySelector('#settings-view').hidden = !isSettings;
+  document.querySelector(isSettings ? '#settings-link' : isRecovery ? '#recovery-link' : '#backup-link').setAttribute('aria-current', 'page');
+
+  if (isSettings) {
+    const settingsForm = document.querySelector('#settings-form');
+    const settingsSubmit = document.querySelector('#settings-submit');
+    const telegramTest = document.querySelector('#telegram-test');
+    const ejectDisc = document.querySelector('#eject-disc');
+    const settingsMessage = document.querySelector('#settings-message');
+    const ejectMessage = document.querySelector('#eject-message');
+    const tokenInput = document.querySelector('#telegram-token');
+    const events = {
+      backup_complete: document.querySelector('#event-backup-complete'),
+      backup_failed: document.querySelector('#event-backup-failed'),
+      recovery_complete: document.querySelector('#event-recovery-complete'),
+      recovery_failed: document.querySelector('#event-recovery-failed'),
+      backup_disc_needed: document.querySelector('#event-backup-disc-needed'),
+      recovery_disc_needed: document.querySelector('#event-recovery-disc-needed')
+    };
+    async function loadSettings() {
+      try {
+        const response = await apiFetch('/api/telegram-settings', {cache: 'no-store'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not load settings.');
+        document.querySelector('#telegram-enabled').checked = result.enabled;
+        document.querySelector('#telegram-chat').value = result.chat_id;
+        document.querySelector('#token-hint').textContent = result.has_token
+          ? 'A token is configured. Leave this blank to keep it, or enter a new token.'
+          : 'The token is saved privately and is not shown again.';
+        for (const [name, field] of Object.entries(events)) field.checked = result.events[name];
+        settingsSubmit.disabled = false;
+        telegramTest.disabled = false;
+        return true;
+      } catch (error) {
+        settingsMessage.textContent = error.message;
+        return false;
+      }
+    }
+    settingsForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      settingsSubmit.disabled = true;
+      telegramTest.disabled = true;
+      settingsMessage.textContent = 'Saving settings...';
+      try {
+        const response = await apiFetch('/api/telegram-settings', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            enabled: document.querySelector('#telegram-enabled').checked,
+            token: tokenInput.value,
+            clear_token: document.querySelector('#telegram-clear-token').checked,
+            chat_id: document.querySelector('#telegram-chat').value.trim(),
+            events: Object.fromEntries(Object.entries(events).map(([name, field]) => [name, field.checked]))
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not save settings.');
+        tokenInput.value = '';
+        document.querySelector('#telegram-clear-token').checked = false;
+        if (await loadSettings()) settingsMessage.textContent = result.message;
+      } catch (error) {
+        settingsMessage.textContent = error.message;
+      } finally {
+        settingsSubmit.disabled = false;
+        telegramTest.disabled = false;
+      }
+    });
+    telegramTest.addEventListener('click', async () => {
+      telegramTest.disabled = true;
+      settingsSubmit.disabled = true;
+      settingsMessage.textContent = 'Sending test notification...';
+      try {
+        const response = await apiFetch('/api/telegram-test', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not send test notification.');
+        settingsMessage.textContent = result.message;
+      } catch (error) {
+        settingsMessage.textContent = error.message;
+      } finally {
+        telegramTest.disabled = false;
+        settingsSubmit.disabled = false;
+      }
+    });
+    ejectDisc.addEventListener('click', async () => {
+      ejectDisc.disabled = true;
+      ejectMessage.textContent = 'Ejecting disc...';
+      try {
+        const response = await apiFetch('/api/eject-disc', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not eject disc.');
+        ejectMessage.textContent = result.message;
+      } catch (error) {
+        ejectMessage.textContent = error.message;
+      } finally {
+        ejectDisc.disabled = false;
+      }
+    });
+    loadSettings();
+  } else if (isRecovery) {
+    const recoveryForm = document.querySelector('#recovery-form');
+    const recoveryButton = document.querySelector('#recover-submit');
+    const recoveryPhase = document.querySelector('#recovery-phase');
+    const recoveryMessage = document.querySelector('#recovery-message');
+    const recoverySetStatus = document.querySelector('#recovery-set-status');
+    const recoveryNext = document.querySelector('#recovery-next-disc');
+    const recoveryDiscPrompt = document.querySelector('#recovery-disc-prompt');
+    const catalogSelections = new Map();
+    let catalogBackup = null;
+    let catalogSearchVersion = 0;
+    function renderCatalogSelection() {
+      document.querySelector('#catalog-selected').textContent = catalogSelections.size
+        ? `Selected: ${[...catalogSelections.values()].join(', ')}` : '';
+    }
+    async function searchCatalog() {
+      const version = ++catalogSearchVersion;
+      const catalogStatus = document.querySelector('#catalog-status');
+      const results = document.querySelector('#catalog-results');
+      results.replaceChildren();
+      catalogStatus.textContent = 'Searching catalog...';
+      try {
+        const query = new URLSearchParams({search: document.querySelector('#catalog-search').value});
+        const response = await apiFetch(`/api/catalog?${query}`, {cache: 'no-store'});
+        const data = await response.json();
+        if (version !== catalogSearchVersion) return;
+        if (!response.ok) throw new Error(data.error || 'Could not search the catalog.');
+        for (const entry of data.results) {
+          const label = document.createElement('label');
+          label.className = 'check';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = catalogBackup === entry.backup_id && catalogSelections.has(entry.path_id);
+          checkbox.disabled = catalogBackup !== null && catalogBackup !== entry.backup_id;
+          checkbox.addEventListener('change', () => {
+            if (checkbox.checked) {
+              catalogBackup = entry.backup_id;
+              catalogSelections.set(entry.path_id, entry.path);
+            } else {
+              catalogSelections.delete(entry.path_id);
+              if (!catalogSelections.size) catalogBackup = null;
+            }
+            renderCatalogSelection();
+            searchCatalog();
+          });
+          label.append(checkbox, document.createTextNode(`${entry.set_id} (${new Date(entry.started_at).toLocaleString()}) — ${entry.path} (${entry.kind})`));
+          results.append(label);
+        }
+        catalogStatus.textContent = `${catalogSelections.size} selected. ${data.results.length} results${data.truncated ? ' (refine search for more)' : ''}. Select from one backup only.`;
+      } catch (error) {
+        if (version === catalogSearchVersion) catalogStatus.textContent = error.message;
+      }
+    }
+    document.querySelector('#catalog-search-button').addEventListener('click', searchCatalog);
+    const browseSelect = document.querySelector('#browse-backup');
+    const browseResults = document.querySelector('#browse-results');
+    const browsePath = document.querySelector('#browse-path');
+    let browseVersion = 0;
+    async function loadBrowseBackups() {
+      try {
+        const response = await apiFetch('/api/backup-history', {cache: 'no-store'});
+        const data = await response.json();
+        if (!response.ok) return;
+        for (const backup of data.backups.filter(item => item.outcome === 'Complete')) {
+          const option = document.createElement('option');
+          option.value = backup.id;
+          option.textContent = `${backup.set_id} (${new Date(backup.started_at).toLocaleString()})`;
+          browseSelect.append(option);
+        }
+      } catch (error) {}
+    }
+    async function browseCatalog(directory) {
+      const version = ++browseVersion;
+      browseResults.replaceChildren();
+      if (!browseSelect.value) { browsePath.textContent = 'Select a backup to browse.'; return; }
+      browsePath.textContent = 'Loading...';
+      try {
+        const query = new URLSearchParams({backup_id: browseSelect.value, dir: directory});
+        const response = await apiFetch(`/api/catalog?${query}`, {cache: 'no-store'});
+        const data = await response.json();
+        if (version !== browseVersion) return;
+        if (!response.ok) throw new Error(data.error || 'Could not browse the backup.');
+        browsePath.textContent = `/${data.directory}${data.truncated ? ' (list truncated)' : ''}`;
+        if (data.directory) {
+          const up = document.createElement('button');
+          up.type = 'button';
+          up.className = 'secondary';
+          up.textContent = '↑ Up';
+          up.addEventListener('click', () => browseCatalog(data.directory.split('/').slice(0, -1).join('/')));
+          browseResults.append(up);
+        }
+        if (!data.entries.length) browseResults.append(document.createTextNode('This folder is empty.'));
+        for (const entry of data.entries) {
+          const row = document.createElement('div');
+          row.className = 'check';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.disabled = !entry.path_id || (catalogBackup !== null && catalogBackup !== data.backup_id);
+          checkbox.checked = catalogBackup === data.backup_id && catalogSelections.has(entry.path_id);
+          checkbox.setAttribute('aria-label', `Select ${entry.name}`);
+          checkbox.addEventListener('change', () => {
+            if (checkbox.checked) {
+              catalogBackup = data.backup_id;
+              catalogSelections.set(entry.path_id, entry.path);
+            } else {
+              catalogSelections.delete(entry.path_id);
+              if (!catalogSelections.size) catalogBackup = null;
+            }
+            renderCatalogSelection();
+            browseCatalog(data.directory);
+          });
+          row.append(checkbox);
+          if (entry.kind === 'directory') {
+            const open = document.createElement('button');
+            open.type = 'button';
+            open.className = 'secondary';
+            open.textContent = `📁 ${entry.name}`;
+            open.addEventListener('click', () => browseCatalog(entry.path));
+            row.append(open);
+          } else {
+            row.append(document.createTextNode(` ${entry.name} (${entry.kind})`));
+          }
+          browseResults.append(row);
+        }
+      } catch (error) {
+        if (version === browseVersion) browsePath.textContent = error.message;
+      }
+    }
+    document.querySelector('#browse-button').addEventListener('click', () => browseCatalog(''));
+    browseSelect.addEventListener('change', () => browseCatalog(''));
+    loadBrowseBackups();
+    document.querySelector('#catalog-clear').addEventListener('click', () => {
+      catalogSelections.clear();
+      catalogBackup = null;
+      renderCatalogSelection();
+      searchCatalog();
+    });
+    let recoverySubmitting = false;
+    let recoveryContinuing = false;
+    async function refreshRecovery() {
+      try {
+        const response = await apiFetch('/api/status', {cache: 'no-store'});
+        if (!response.ok) throw new Error('Status request failed');
+        const status = await response.json();
+        recoveryPhase.textContent = status.phase;
+        recoveryMessage.textContent = status.message;
+        renderJobDetails('recovery', status);
+        document.querySelector('#recovery-notification-status').textContent =
+          status.notification_message || status.telegram_settings_error || '';
+        recoverySetStatus.textContent = status.backup_set_id && status.job_type === 'recovery'
+          ? `Backup set ${status.backup_set_id} — ${status.discs_written} of ${status.discs_total} discs read and verified`
+          : '';
+        recoveryButton.disabled = status.running || recoverySubmitting;
+        recoveryNext.hidden = !status.waiting_for_disc || status.job_type !== 'recovery';
+        recoveryDiscPrompt.hidden = recoveryNext.hidden;
+        if (!recoveryNext.hidden) {
+          const prompt = `Insert disc ${status.current_disc} of ${status.discs_total} from backup set ${status.backup_set_id}.`;
+          if (recoveryDiscPrompt.textContent !== prompt) recoveryDiscPrompt.textContent = prompt;
+          recoveryNext.textContent = `I inserted disc ${status.current_disc} — continue`;
+        }
+        recoveryNext.disabled = recoveryContinuing;
+      } catch (error) {
+        recoveryPhase.textContent = 'Disconnected';
+        recoveryMessage.textContent = 'Cannot reach the backup service. Check the container logs.';
+        recoveryButton.disabled = true;
+        recoveryNext.hidden = true;
+        recoveryDiscPrompt.hidden = true;
+      }
+    }
+    recoveryForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      recoverySubmitting = true;
+      recoveryButton.disabled = true;
+      try {
+        await preflightBeforeStart('recovery');
+        const response = await apiFetch('/api/recover', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            passphrase: document.querySelector('#recovery-passphrase').value,
+            confirmed: document.querySelector('#recovery-confirmed').checked,
+            ...(catalogSelections.size ? {catalog_backup_id: catalogBackup, selected_paths: [...catalogSelections.keys()]} : {})
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not start recovery.');
+        document.querySelector('#recovery-passphrase').value = '';
+        document.querySelector('#recovery-confirmed').checked = false;
+        recoverySubmitting = false;
+        await refreshRecovery();
+      } catch (error) {
+        recoveryPhase.textContent = 'Unable to start';
+        recoveryMessage.textContent = error.message;
+        recoverySubmitting = false;
+        recoveryButton.disabled = false;
+      }
+    });
+    document.querySelector('#recovery-preflight-check').addEventListener('click', () => {
+      checkPreflight('recovery').catch(error => console.error('Preflight check failed:', error.message));
+    });
+    recoveryNext.addEventListener('click', async () => {
+      recoveryContinuing = true;
+      recoveryNext.disabled = true;
+      try {
+        const response = await apiFetch('/api/next-disc', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({confirmed: true})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not continue recovery.');
+        await refreshRecovery();
+      } catch (error) {
+        recoveryMessage.textContent = error.message;
+      } finally {
+        recoveryContinuing = false;
+        recoveryNext.disabled = false;
+      }
+    });
+    refreshRecovery();
+    checkPreflight('recovery').catch(error => console.error('Preflight check failed:', error.message));
+    setInterval(refreshRecovery, 3000);
+  } else {
+    refresh();
+    measureSource();
+    checkPreflight('backup', capacity.value).catch(error => console.error('Preflight check failed:', error.message));
+    refreshHistory();
+    setInterval(refresh, 3000);
+    setInterval(refreshHistory, 3000);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+services:
+  backup:
+    build: .
+    environment:
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:3000:3000"
+    devices:
+      - "/dev/sr1:/dev/sr0"
+    volumes:
+      - type: bind
+        source: ./data
+        target: /source
+        read_only: true
+        bind:
+          create_host_path: false
+      - "./work:/work"
+      - "./config:/config"
+    restart: unless-stopped

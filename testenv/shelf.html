@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake disc shelf</title>
+<style>
+  body { font: 15px system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+  h1 { margin-top: 0; }
+  .bar, .card { background: #1e293b; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .card.in { outline: 2px solid #22d3ee; }
+  button, select, input { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: inherit; }
+  button { cursor: pointer; }
+  button.danger { border-color: #b91c1c; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #334155; }
+  .muted { color: #94a3b8; font-size: 13px; }
+  #msg { color: #fca5a5; min-height: 1.2em; }
+  progress { width: 100%; }
+</style>
+</head>
+<body>
+<h1>Fake disc shelf</h1>
+<div class="bar">
+  <strong id="drive">Drive: ...</strong>
+  <button id="eject">Eject</button>
+  <span class="muted">The backup app is on port 3001. Discs inserted here appear in its drive.</span>
+</div>
+<div class="bar">
+  <strong>New discs</strong>
+  <select id="type"><option>BD-R</option><option>BD-RE</option></select>
+  <label>MB <input id="mb" type="number" value="64" min="40" max="2048" style="width:80px"></label>
+  <label>Count <input id="count" type="number" value="1" min="1" max="20" style="width:60px"></label>
+  <button id="create">Create</button>
+</div>
+<p id="msg" role="status"></p>
+<div class="grid" id="shelf"></div>
+<script>
+  const msg = document.querySelector('#msg');
+  async function post(action, body = {}) {
+    msg.textContent = '';
+    const response = await fetch('/api/' + action, {method: 'POST', body: JSON.stringify(body)});
+    const data = await response.json();
+    if (!response.ok) msg.textContent = data.error;
+    refresh();
+  }
+  function mb(bytes) { return (bytes / 1048576).toFixed(1) + ' MB'; }
+  async function refresh() {
+    const data = await (await fetch('/api/discs', {cache: 'no-store'})).json();
+    document.querySelector('#drive').textContent = 'Drive: ' + (data.inserted || 'empty');
+    document.querySelector('#eject').disabled = !data.inserted;
+    const shelf = document.querySelector('#shelf');
+    shelf.replaceChildren();
+    for (const [name, disc] of Object.entries(data.discs)) {
+      const card = document.createElement('div');
+      card.className = 'card' + (data.inserted === name ? ' in' : '');
+      const state = disc.used ? (disc.type === 'BD-RE' ? 'written (erasable)' : 'written (final)') : 'blank';
+      card.innerHTML = `<strong>${name}</strong> <span class="tag">${disc.type}</span> <span class="tag">${state}</span>
+        <p class="muted">${disc.contents || ''}</p>
+        <progress max="${disc.capacity}" value="${disc.used}"></progress>
+        <div class="muted">${mb(disc.used)} of ${mb(disc.capacity)}</div><p></p>`;
+      const add = (label, action, cls) => {
+        const button = document.createElement('button');
+        button.textContent = label;
+        if (cls) button.className = cls;
+        button.addEventListener('click', () => post(action, {name}));
+        card.append(button, ' ');
+      };
+      if (data.inserted !== name) add('Insert', 'insert');
+      if (disc.type === 'BD-RE' && disc.used && data.inserted !== name) add('Erase', 'erase');
+      if (disc.used && data.inserted !== name) add('Damage', 'corrupt', 'danger');
+      if (data.inserted !== name) add('Delete', 'delete', 'danger');
+      shelf.append(card);
+    }
+  }
+  document.querySelector('#eject').addEventListener('click', () => post('eject'));
+  document.querySelector('#create').addEventListener('click', () => post('create', {
+    type: document.querySelector('#type').value,
+    capacity_mb: +document.querySelector('#mb').value,
+    count: +document.querySelector('#count').value
+  }));
+  refresh();
+  setInterval(refresh, 3000);
+</script>
+</body>
+</html>
