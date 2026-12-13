@@ -7,6 +7,7 @@ import hmac
 import io
 from http.client import HTTPException
 import json
+import lzma
 import os
 from pathlib import Path
 import re
@@ -1210,8 +1211,43 @@ def remove_recovery_path(path):
         path.unlink()
 
 
+RECOVERY_HEADER_LIMIT = 8 * 1024 * 1024
+RECOVERY_METADATA_LIMIT = 64 * 1024 * 1024
+RECOVERY_MEMORY_LIMIT = 512 * 1024 * 1024
+RECOVERY_REPLY_LIMIT = 1024 * 1024
+
+
+class RecoveryTarInfo(tarfile.TarInfo):
+    def _proc_member(self, archive):
+        # CPython calls this before reading the payload, including for headers
+        # consumed recursively before the first member is returned.
+        if self.type in (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                         tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK):
+            if not 0 <= self.size <= RECOVERY_HEADER_LIMIT:
+                raise RuntimeError("A recovery archive extended header exceeds the size limit.")
+            archive.recovery_metadata = getattr(archive, "recovery_metadata", 0) + (
+                tarfile.BLOCKSIZE + self._block(self.size))
+            if archive.recovery_metadata > RECOVERY_METADATA_LIMIT:
+                raise RuntimeError("The recovery archive exceeds the extended metadata limit.")
+            archive.recovery_extensions = getattr(archive, "recovery_extensions", 0) + 1
+            if archive.recovery_extensions > 32:
+                raise RuntimeError("The recovery archive has too many consecutive extended headers.")
+        else:
+            archive.recovery_extensions = 0
+        return super()._proc_member(archive)
+
+
+@contextmanager
+def open_recovery_archive(path):
+    # LZMAFile bounds decompressed output per read. The worker's address space
+    # limit also covers the decoder dictionary, sparse maps and retained members.
+    with lzma.open(path) as stream, tarfile.open(
+            fileobj=stream, mode="r|", tarinfo=RecoveryTarInfo) as archive:
+        yield archive
+
+
 def apply_incremental_archive(path, extracted, set_id, predecessors, restore_directories=False):
-    with tarfile.open(path, mode="r|xz") as archive:
+    with open_recovery_archive(path) as archive:
         read_chain_header(archive, set_id, predecessors)
         listings = {}
         directories = []
@@ -1282,6 +1318,86 @@ def select_recovered_paths(extracted, selected, root):
         else:
             copy_file(source, target)
     return destination
+
+
+def extract_full_archive(path, extracted, selected_paths):
+    matched = set()
+    with open_recovery_archive(path) as archive:
+        def members():
+            for member in archive:
+                reject_incremental_member(member)
+                if selected_paths is not None:
+                    name = normalized_archive_path(member.name)
+                    if name is None:
+                        continue
+                    selected = {path for path in selected_paths if name == path or name.startswith(path + "/")}
+                    if not selected:
+                        continue
+                    matched.update(selected)
+                yield member
+        archive.extractall(extracted, members=members(), filter="data")
+    if selected_paths is not None and matched != selected_paths:
+        raise RuntimeError("Some selected files were not found in the archive.")
+
+
+def recovery_worker():
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    limit = min(value for value in (RECOVERY_MEMORY_LIMIT, soft, hard) if value != resource.RLIM_INFINITY)
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    operation, path, *args = json.load(sys.stdin)
+    try:
+        result = None
+        if operation == "header":
+            with open_recovery_archive(path) as archive:
+                result = read_chain_header(archive)
+        elif operation == "layer":
+            destination, *layer = args
+            apply_incremental_archive(path, Path(destination), *layer)
+        elif operation == "full":
+            destination, selected = args
+            extract_full_archive(path, destination, None if selected is None else set(selected))
+        else:
+            raise RuntimeError("Unknown recovery operation.")
+        json.dump({"result": result}, sys.stdout)
+    except MemoryError:
+        print('{"error":"Recovery archive exceeded the worker memory limit."}')
+    except (OSError, RuntimeError, ValueError, tarfile.TarError, EOFError, lzma.LZMAError) as exc:
+        json.dump({"error": str(exc)[:4000] or "Invalid recovery archive."}, sys.stdout)
+
+
+def run_recovery_worker(operation, path, *args):
+    check_cancelled()
+    # Use files so waiting for the worker cannot deadlock on a full pipe.
+    with tempfile.TemporaryFile(mode="w+") as request, tempfile.TemporaryFile() as reply:
+        json.dump([operation, str(path), *args], request)
+        request.seek(0)
+        with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--recovery-worker"],
+                              stdin=request, stdout=reply) as worker:
+            try:
+                while True:
+                    check_cancelled()
+                    try:
+                        status = worker.wait(timeout=0.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
+            check_cancelled()
+        reply.seek(0)
+        data = reply.read(RECOVERY_REPLY_LIMIT + 1)
+    if status or len(data) > RECOVERY_REPLY_LIMIT:
+        raise RuntimeError("Recovery archive worker failed or exceeded its resource limit.")
+    try:
+        response = json.loads(data)
+    except ValueError as exc:
+        raise RuntimeError("Recovery archive worker returned an invalid response.") from exc
+    if "error" in response:
+        raise RuntimeError(response["error"])
+    return response["result"]
 
 
 def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
@@ -1360,8 +1476,7 @@ def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
             extracted = root / "files"
             extracted.mkdir()
             if archive_name.startswith(CHAIN_NAME):
-                with tarfile.open(plain, mode="r|xz") as tar:
-                    header = read_chain_header(tar)
+                header = run_recovery_worker("header", plain)
                 if header["set_id"] != set_id:
                     raise RuntimeError("Incremental set ID does not match its chain metadata.")
                 chain = header["predecessors"]
@@ -1372,30 +1487,13 @@ def recover(passphrase, notify=False, selected_paths=None, expected_hash=None):
                 layers.append((plain, set_id, chain))
                 for index, (layer, layer_set, predecessors) in enumerate(layers):
                     update(phase="Restoring", message=f"Applying verified incremental set {layer_set}.")
-                    apply_incremental_archive(layer, extracted, layer_set, predecessors,
-                                              restore_directories=index == len(layers) - 1)
+                    run_recovery_worker("layer", layer, str(extracted), layer_set, predecessors,
+                                        index == len(layers) - 1)
                 if selected_paths is not None:
                     extracted = select_recovered_paths(extracted, selected_paths, root)
             else:
-                matched = set()
-                with tarfile.open(plain, mode="r|xz") as tar:
-                    def members():
-                        for member in tar:
-                            check_cancelled()
-                            reject_incremental_member(member)
-                            if selected_paths is not None:
-                                name = normalized_archive_path(member.name)
-                                if name is None:
-                                    continue
-                                selected = {path for path in selected_paths
-                                            if name == path or name.startswith(path + "/")}
-                                if not selected:
-                                    continue
-                                matched.update(selected)
-                            yield member
-                    tar.extractall(extracted, members=members(), filter="data")
-                if selected_paths is not None and matched != selected_paths:
-                    raise RuntimeError("Some selected files were not found in the archive.")
+                run_recovery_worker("full", plain, str(extracted),
+                                    sorted(selected_paths) if selected_paths is not None else None)
             with lock:
                 check_cancelled()
                 destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=WORK))
@@ -1748,5 +1846,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    interrupt_running_backups()
-    BoundedHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    if sys.argv[1:] == ["--recovery-worker"]:
+        recovery_worker()
+    else:
+        interrupt_running_backups()
+        BoundedHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

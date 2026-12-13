@@ -67,6 +67,34 @@ class HTTPResourceLimitTests(unittest.TestCase):
                 server.process_request_thread(excess, address)
 
 
+class RecoveryMetadataTests(unittest.TestCase):
+    def test_extended_header_limit_is_checked_before_reading(self):
+        for kind in (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                     tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK):
+            with self.subTest(kind=kind):
+                member = app.RecoveryTarInfo()
+                member.type = kind
+                member.size = app.RECOVERY_HEADER_LIMIT + 1
+                archive = mock.Mock()
+                with self.assertRaisesRegex(RuntimeError, "extended header exceeds"):
+                    member._proc_member(archive)
+                archive.fileobj.read.assert_not_called()
+
+    def test_extended_metadata_budget_is_cumulative_across_members(self):
+        regular = app.RecoveryTarInfo()
+        extension = app.RecoveryTarInfo()
+        extension.type = tarfile.XHDTYPE
+        extension.size = 1
+        archive = mock.Mock(recovery_metadata=0, recovery_extensions=0)
+        with (mock.patch.object(app, "RECOVERY_METADATA_LIMIT", 2 * tarfile.BLOCKSIZE),
+              mock.patch.object(tarfile.TarInfo, "_proc_member") as parse):
+            extension._proc_member(archive)
+            regular._proc_member(archive)
+            with self.assertRaisesRegex(RuntimeError, "extended metadata limit"):
+                extension._proc_member(archive)
+            self.assertEqual(parse.call_count, 2)
+
+
 class BackupTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
