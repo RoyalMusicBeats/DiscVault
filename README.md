@@ -1,120 +1,56 @@
-# Blu-ray Backup
+# DiscVault
 
-A local web interface for backing up a mounted directory across one or more writable Blu-ray discs. The service streams GNU tar through maximum-preset single-threaded xz (`-9e`), optionally encrypts the archive with GnuPG symmetric AES-256, and splits it into numbered parts. Each part is written as an ISO 9660 image with xorriso, then read back and checked using SHA-256.
+DiscVault is a local web interface for backing up a directory to writable Blu-ray discs. It compresses data with tar and xz, optionally encrypts it with GnuPG, splits it across discs, and verifies each disc after writing. Full backups, incremental chains, recovery, and Telegram notifications are supported.
 
-Independent full backups remain the default. Incremental chains are optional and have additional restrictions described below.
+## Quick start
 
-## Setup
+You need Linux, Docker with Compose, a compatible Blu-ray writer, and blank BD-R or BD-RE media. BD-XL media requires a compatible drive.
 
-Requires Linux, Docker with Compose, and a Blu-ray writer capable of the selected media (100 GB BD-XL needs a compatible drive). Edit `compose.yaml`:
+1. Clone the repository and save this example as `compose.local.yaml` in the repository directory:
 
-Create the directories used by the default mounts with `mkdir -p data work config` before starting.
+   ```yaml
+   services:
+     discvault:
+       build: .
+       ports:
+         - "127.0.0.1:3000:3000"
+       devices:
+         - "/dev/sr0:/dev/sr0"
+       volumes:
+         - type: bind
+           source: ./data
+           target: /source
+           read_only: true
+           bind:
+             create_host_path: false
+         - "./work:/work"
+         - "./config:/config"
+       restart: unless-stopped
+   ```
 
-1. Replace `./data` with the absolute path of the directory to back up. It is mounted read-only at `/source`; everything under it is archived, including nested mounts.
-2. Replace `./work` with a **private** directory on a filesystem with enough free space for the entire compressed archive plus one disc part and its ISO image (up to approximately the archive size plus twice the selected disc capacity). Do not put this directory inside the source. Temporary files are cleaned up on normal completion or failure, but may remain after a forced stop or container crash. Recovered files remain in this directory.
-3. If necessary replace the host side of `/dev/sr0:/dev/sr0` with your optical drive, for example `/dev/sr1:/dev/sr0`. The container needs read/write access to the drive. Stop host automounters or other programs using it.
-4. `./config` is mounted at `/config` and stores persistent app settings. Keep it private and outside the source directory.
-
-Start with `docker compose up --build -d` and open <http://localhost:3000> on the Docker host, or `http://YOUR-HOST-IP:3000` from an allowed computer. There is no login: anyone who can reach the port has full access.
-
-Docker monitors the app's HTTP status endpoint and reports the container as `healthy` or `unhealthy` in `docker compose ps`. This checks web-server responsiveness, not disc or backup health; Docker does not automatically restart an unhealthy container.
-
-The default port binding listens on all host IPv4 interfaces. Restrict access to trusted computers using your host or network firewall; Docker-published ports may bypass normal firewall rules, so verify your Docker firewall configuration. To bind to one specific host interface instead, set `BIND_ADDRESS` to its IPv4 address before running Compose, for example `BIND_ADDRESS=192.168.1.10 docker compose up -d`.
-
-Insert a blank disc; the page reads its available capacity from the optical drive. Select the maximum part-size limit (25, 50, or 100 GB), optionally enter a passphrase, confirm the warning, and start. The actual part size is adjusted to fit the detected disc space. The passphrase is entered once for the backup set; it encrypts the complete archive before the archive is split across discs, and is not saved by the service. Keep it safe for the restore.
-
-Each set has an identifier, defaulting to the local date in day-month-year format (for example, `4-12-2026`). Change it if creating multiple sets on the same day. Every disc gets a unique ISO volume label and a `DISC-ID.txt` file showing the set identifier and its disc number, such as `Disc: 5 out of 6`. After each burn the service reads the full image back from the drive and compares its SHA-256 checksum with the original ISO; a mismatch or read error fails the job and the disc is not counted as verified. After verification, insert the next disc when prompted and select **Blank disc inserted — continue**. These identifiers are written onto the disc; they do not print or engrave a physical label. Monitor progress in the page; `docker compose logs -f` shows server logs. Do not stop the container during a job or remove a disc while it is being written or verified.
-
-The Backup page shows history for jobs started after this feature was added, including the set ID, start date, verified disc count, and outcome. History persists in `/config/backup-history.sqlite3` (host `./config/backup-history.sqlite3`); protect and back up the config directory. Reusing a set ID creates a separate history entry, but using distinct IDs makes physical discs easier to distinguish. If the service restarts during a backup, its history entry is marked **Interrupted**. History cannot be reconstructed for earlier jobs, and a count may be conservative if a restart happens before a verification result is saved. The service must be able to write its history database to start a backup; errors saving history are shown separately in the job monitor. Run only one app instance against a config directory.
-
-The job monitor shows phase elapsed time and, where byte progress is measurable, an estimated remaining time. Estimates are unavailable for phases without a reliable measurement. Its log contains the latest job's status messages (up to 500 entries) and is cleared by a new job or service restart. Cancel from the job monitor; temporary job files are removed on normal cancellation. If a disc burn is underway, it finishes and is verified before cancellation takes effect. Some other drive operations also need to finish first. A failed or interrupted write may leave a disc unusable, and a cancelled backup is not a complete set. Force-stopping the container can leave temporary files behind.
-
-Automatic ejection after successful verification is enabled by default for each backup and can be unchecked before starting. You can also eject the disc manually from **Settings** when no backup or recovery is running. An ejection error is shown separately; it does not undo a successful verification. Drive and media support for ejection varies.
-
-## Incremental chains
-
-Choose **Start a new incremental chain** for a full base, then **Add to an existing incremental chain** and select any completed chain set as its predecessor. Use a distinct set ID for every set in the chain and the **same passphrase** (or no passphrase) for every set. A chain can contain at most 1,000 sets; start a new base before that limit. An incremental archive contains changed data and directory deletion metadata, so it can be much smaller when most files are unchanged; it still needs at least one disc. The normal size estimate is for a full backup, not an incremental prediction.
-
-GNU tar's snapshot, file fingerprints and predecessor information are committed to the config database only after every disc in the set has been written and verified. Failed, cancelled and interrupted sets cannot be selected as predecessors. Losing the config database prevents extending existing chains; it does **not** prevent full recovery from the discs. The private config database contains unencrypted filenames, file fingerprints, the tar snapshot and a salted passphrase verifier, even for encrypted backups; protect it. The disc's `RESTORE.txt` also exposes predecessor set IDs and archive hashes.
-
-For safety, chain backups reject symbolic links, hard links (including links outside the source), special files and non-UTF-8 names. Unsupported GNU directory rename operations are rejected before burning; create a new base or independent full backup instead. Regular file additions, changes, deletions and renames are supported. Standalone full backups retain their existing behavior. The service hashes source files before and after archive creation and checks the archived and omitted files against the snapshot, which adds substantial read time and I/O. Still use a stable filesystem snapshot or stop writes: these checks cannot make a changing source atomic.
-
-To recover a chain, start with disc 1 of the **desired final set**, then supply every requested predecessor from the base onward, including all discs of each set. Each archive and predecessor SHA-256 is checked, and chain metadata is stored inside the archives, independent of the config database. Missing or wrong discs remain at the prompt with an error; cancel if a required set is unavailable. The service reconstructs all layers in a private temporary directory, applies deletions, and only then publishes the recovered directory. Selective recovery also reconstructs the complete chain first and then copies the selection. The catalog describes the final snapshot, not merely files included in the incremental archive. Losing config loses the catalog, so selection is unavailable but full recovery remains possible.
-
-For chain recovery, directory modification times are restored after the final layer. Directory permissions are sanitized: special bits and group/other write permissions are removed, and owner read/write/execute permissions are enabled. Ownership, ACLs and extended attributes are not restored by the web recovery.
-
-Incremental discs use `backup.incremental.tar.xz[.gpg]` in `ARCHIVE.SHA256` and a marker that older recovery clients reject. **Do not extract an incremental archive as a standalone backup.** Use this chain-aware recovery software and every ancestor in order; the ordinary manual extraction commands below are only for independent full backups. External GNU incremental tar archives without this app's chain metadata are rejected. Keep the software, all discs and the passphrase together, and test recovery. Checksums detect corruption, not malicious tampering.
-
-**Security:** The service has **no login or authentication**, and HTTP does **not** encrypt job passphrases; anyone able to reach or observe the port can use the app or capture them. The default binding exposes HTTP on all host IPv4 interfaces, so use only a trusted network, restrict access with an appropriately configured firewall, and never expose the HTTP port to the internet. For encrypted remote access, use an SSH tunnel or a properly secured HTTPS proxy with access controls. Anyone who can reach the app has full access to it. Protect the host, config directory, source and work directories, and check any port forwards or firewall rules. Encryption passphrases are not stored in the image or passed as command-line arguments. Use a strong passphrase and keep a separate copy; losing it makes the backup unrecoverable.
-
-## Optional Telegram notifications
-
-1. Create a Telegram bot with BotFather and send your bot a message (for a private chat, select **Start**). Find the numeric chat ID using the bot API's `getUpdates` response; for a channel, you can instead use its `@channelusername`. Do not share the bot token. For example, run this locally after sending the bot a message; it prompts for the token without displaying it:
+   Edit the example for your system:
+   - Set the `/source` mount to the directory to back up; it is read-only, but includes nested mounts.
+   - Set the host drive path (`/dev/sr0`) to your optical drive.
+   - Keep `work` and `config` private and outside the source. Allow space in `work` for the compressed archive, one disc part and its ISO, and recovered files.
+2. From the repository directory, create the default directories and start:
 
    ```sh
-   python3 - <<'PY'
-   import getpass
-   import json
-   import urllib.request
-
-   token = getpass.getpass("Bot token: ")
-   with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getUpdates", timeout=10) as response:
-       updates = json.load(response)["result"]
-   ids = {str(message["chat"]["id"]) for update in updates
-          for message in [update.get("message") or update.get("channel_post")]
-          if message and "chat" in message}
-   print("Chat IDs:", ", ".join(sorted(ids)) if ids else "No messages found; send the bot a message first.")
-   PY
+   mkdir -p data
+   mkdir -m 700 -p work config
+   docker compose -f compose.local.yaml up --build -d
    ```
-2. Open **Settings**, enter the bot token and chat ID, enable Telegram notifications, select the events you want to receive, and save. The bot must be permitted to post to the chosen chat, and the container needs outbound HTTPS access to Telegram.
-3. Select **Send test notification** to check the saved token and chat ID. Save changes before testing. The test works even when job notifications are disabled.
 
-Enabled notifications are automatic for backup and recovery. Settings and event selections are checked when a job finishes, so changes made during a job affect its notification. Disc-needed events send a reminder when a job is waiting for the next disc and repeat approximately every 15 minutes until continued or cancelled. These two event options default to enabled for existing settings, but still require Telegram notifications to be enabled.
+3. Open <http://localhost:3000>. Insert a blank disc, choose a size limit and optional passphrase, and start the backup. Follow the prompts for subsequent discs.
 
-Settings persist in `/config/telegram-settings.json` (host `./config/telegram-settings.json`). The file is private to the container user (mode 0600), but the bot token is stored unencrypted; protect the config directory and its backups. Existing settings in `/work/telegram-settings.json` are copied to `/config` if no settings file exists there; the old file is left in place and may still contain the token. After verifying the migrated settings, remove the old file if it is no longer needed. The token is not returned to the browser after saving. To replace it, enter a new token; to remove it, disable notifications and select **Remove the saved token**. Anyone who can reach the UI can change notification settings.
+The example builds locally and binds the web port to localhost. The repository's [compose.yaml](compose.yaml) is a separate configuration that binds to all host IPv4 interfaces by default; edit its drive and mounts before running `docker compose up --build -d`.
 
-Existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` environment variables remain supported until settings are saved; saving settings copies the effective token into the settings file and the saved settings take precedence. Completion messages contain the job type and outcome; disc reminders also contain the set ID and disc number. Neither includes passphrases, filenames, or error details. The web status reports delivery errors separately; a notification failure does not change the job outcome. Notifications are best-effort; failed completion messages are not retried. Restarting or stopping the service during a job can prevent delivery.
+**Security:** The app has no login, and HTTP does not protect passphrases. Never expose it to the internet; use a trusted network, firewall, SSH tunnel, or secured HTTPS proxy with access controls. Protect the source, work, and config directories. The config database contains unencrypted filenames, including for encrypted backups; Telegram tokens are also stored unencrypted. Keep your encryption passphrase safe: without it, encrypted backups cannot be recovered.
 
-## Capacity and safety
+## Backup and recovery
 
-The Backup and Recovery pages check drive access and free space in the work directory, both on page load and again before a job starts. Recheck after changing discs or freeing space. Backup preflight also checks the source and estimates work space using the uncompressed logical source size plus space for one part and its ISO. If free space is below that estimate, the page warns and asks for confirmation; compression may make the estimate overly conservative, while archive metadata, encryption, expanding compression, and changing files can make actual usage higher. It is not a guarantee of success. Recovery checks that the drive can read a disc, but cannot know the required extraction space in advance; allow room for the archive, copied parts, decrypted archive if applicable, and restored files. Drive or directory check errors must be resolved before starting from the UI.
+- Use a stable filesystem snapshot or stop writes while backing up. Writing can destroy data on a disc, including apparently blank rewritable media. Do not remove discs while writing or verifying.
+- In **Recovery**, insert disc 1 of the desired set and follow the prompts. Restored files are placed under `work/recovered-*/files`, without overwriting the source. Work files may be owned by root. Only recover trusted backups; checksums detect corruption, not tampering.
+- Incremental chains require every predecessor set and the same passphrase throughout. They reject links, special files, non-UTF-8 names, and unsupported directory renames. The config database is needed to extend chains, but full recovery remains possible without it.
+- Test restores and keep additional independent backups. Do not stop the container during a job; a forced stop can leave temporary files behind.
 
-The selected size is a conservative decimal limit (25, 50, or 100 billion bytes), not a promise that data of that size will fit. Compression depends on the data; already-compressed files may barely shrink. The part size is determined using the selected limit and the first disc's available space, reserving 32 MiB for ISO overhead and 1 MiB for write alignment. Every ISO is checked against the selected limit and each disc's actual free space before writing. If a later disc is too small or not blank, insert a suitable replacement and continue. All discs in a set must be large enough for the chosen part size.
-
-The initial disc estimate counts the uncompressed logical sizes of regular files in the source and divides by the selected decimal capacity (at least one disc). It does not account for compression, hard links, archive or filesystem overhead, encryption, or the actual media capacity, so it is only a planning estimate. Recalculate after source data changes. Once the archive is ready, the graphic shows the actual disc count and marks each disc after it has been written and verified. Progress is not persistent: restarting the service interrupts the job, and an interrupted set must be started over on fresh blank discs.
-
-Only media reported by xorriso as blank BD-R or BD-RE are accepted. A disc reported as blank may still contain non-ISO data, especially on rewritable media; **writing can destroy it**. Always use expendable media. The capacity and blank state are checked again immediately before burning, but don't swap discs or use the drive concurrently. A failed/interrupted burn can leave a disc unusable. Test restores and keep additional independent backups; a successful read-back is not a guarantee of long-term media integrity. Files changing during backup can cause errors or an inconsistent backup; use a filesystem snapshot or stop writes first.
-
-## Restore
-
-For backups containing `DISC-ID.txt`, open **Recovery** in the web interface, insert disc 1, enter the original passphrase if encrypted, and start. For an incremental chain, insert disc 1 of the desired final set first and then follow the predecessor prompts as described above. The recovery monitor identifies the exact set and next disc to insert; select the continue button after inserting it. If a later disc is wrong or unreadable, the same prompt remains visible so you can insert the correct disc and retry. The service checks each disc's set identifier and part checksum, then verifies the complete archive checksum before decrypting and extracting it to a new `recovered-*/files` directory under the configured `./work` host directory. The source is not overwritten. The recovery directory is private and owned by the container user (root with the default configuration), so accessing it on the host may require administrator privileges. The work filesystem needs space for the assembled archive, each copied disc part, the restored files, and, for encrypted backups, a temporary decrypted archive. Chain recovery retains all assembled archives and decrypted copies, and selective chain recovery also needs space for the reconstructed tree and the selected copy. Temporary data may remain after a forced stop or container crash. Extraction uses Python's data filter: unsafe paths, links outside the destination, special files, and some metadata are not restored. Only recover trusted backups: checksums detect corruption but do not authenticate the discs. Recovery progress is not persistent; restarting requires starting again.
-
-For backups created with the catalog feature, search the Recovery page's catalog and select files or folders from one completed backup, or leave the selection empty to restore the full set. Folder selections include descendants. Insert the matching set; its archive checksum must match the selected catalog. All discs are still needed and verified, because the archive is compressed as a whole. A selected link whose target is not included may fail extraction; recover its target too or restore the full set. The searchable catalog is stored alongside history in `/config/backup-history.sqlite3`; **filenames and directory names are not encrypted even when the backup is encrypted**. Earlier backups are not indexed, but can still be recovered in full. Losing the config database also loses the catalog, not the backup data on the discs.
-
-For independent full backups on older discs without `DISC-ID.txt`, or to restore those full backups manually:
-
-Mount each disc on a Linux system with `gpg`, `xz`, and GNU `tar` installed. Copy all `backup.part*` and `SHA256SUMS.*` files from every disc, plus `ARCHIVE.SHA256` from any disc, into a new empty writable directory. Run the following there, stopping if either checksum verification fails:
-
-```sh
-sha256sum -c SHA256SUMS.*
-# For unencrypted backups, use backup.tar.xz as the output name instead.
-cat backup.part* > backup.tar.xz.gpg
-sha256sum -c ARCHIVE.SHA256
-# Only for encrypted backups; enter the original passphrase when prompted:
-gpg --output backup.tar.xz --decrypt backup.tar.xz.gpg
-mkdir restored
-tar --extract --xz --file backup.tar.xz --directory restored
-```
-
-For a privileged restore of Linux ownership, ACLs and extended attributes, add `--numeric-owner --same-owner --acls --xattrs` to the tar extraction command. Restore only trusted archives and inspect the destination before extracting. The archive stores the contents of the source directory under `.`.
-
-Older single-disc backups contain `backup.tar.xz` or `backup.tar.xz.gpg` and `SHA256SUMS` directly. For those discs, copy those files and run `sha256sum -c SHA256SUMS` before decrypting (if needed) and extracting.
-
-## Test environment (fake discs)
-
-`compose.test.yaml` starts a separate copy of the app with a fake optical drive, so you can try backups, rewrites and restores without real media. It never touches the real drive, `./data`, `./work` or `./config`; everything lives in `./testenv`. First create its runtime directories with `mkdir -p testenv/data testenv/work testenv/config testenv/discs`.
-
-- Start: `docker compose -f compose.test.yaml up -d --build`. Reset everything (fresh discs, work and config): `./testenv/reset.sh`.
-- App: <http://localhost:3001>. Disc shelf: <http://localhost:3002>. The shelf starts with eight discs (four 64 MB BD-R, two 64 MB BD-RE, two 128 MB BD-R); create more, **Insert** or **Eject** them, **Erase** a written BD-RE so it can be rewritten, or **Damage** a written disc to see verification and recovery errors.
-- Written BD-R discs are final, like real ones; the app refuses a disc that is not blank. When the app auto-ejects, the shelf shows the drive as empty.
-- The 25/50/100 GB capacity options are 64/128/256 MB here, and `./testenv/data` holds about 90 MB of sample files (create it with `python3 testenv/make_data.py`), so a full backup spans three discs.
+Configure optional Telegram notifications in **Settings**. See the [full guide](GUIDE.md) for capacity planning, incremental limitations, Telegram setup, security, manual recovery of older full backups, and the fake-disc test environment.
