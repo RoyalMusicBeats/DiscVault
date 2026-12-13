@@ -17,6 +17,8 @@ Create the directories used by the default mounts with `mkdir -p data work confi
 
 Start with `docker compose up --build -d` and open <http://localhost:3000> on the Docker host, or `http://YOUR-HOST-IP:3000` from an allowed computer. There is no login: anyone who can reach the port has full access.
 
+Docker monitors the app's HTTP status endpoint and reports the container as `healthy` or `unhealthy` in `docker compose ps`. This checks web-server responsiveness, not disc or backup health; Docker does not automatically restart an unhealthy container.
+
 The default port binding listens on all host IPv4 interfaces. Restrict access to trusted computers using your host or network firewall; Docker-published ports may bypass normal firewall rules, so verify your Docker firewall configuration. To bind to one specific host interface instead, set `BIND_ADDRESS` to its IPv4 address before running Compose, for example `BIND_ADDRESS=192.168.1.10 docker compose up -d`.
 
 Insert a blank disc; the page reads its available capacity from the optical drive. Select the maximum part-size limit (25, 50, or 100 GB), optionally enter a passphrase, confirm the warning, and start. The actual part size is adjusted to fit the detected disc space. The passphrase is entered once for the backup set; it encrypts the complete archive before the archive is split across discs, and is not saved by the service. Keep it safe for the restore.
