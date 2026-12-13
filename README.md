@@ -10,13 +10,19 @@ You need Linux, Docker with Compose, a compatible Blu-ray writer, and blank BD-R
 
    ```yaml
    services:
-     ghcr.io/royalmusicbeats/discvault:latest:
+     discvault:
+       image: ghcr.io/royalmusicbeats/discvault:latest
        ports:
          - "3000:3000"
        devices:
          - "/dev/sr0:/dev/sr0"
        volumes:
-         - "./data:/source:ro"
+         - type: bind
+           source: ./data
+           target: /source
+           read_only: true
+           bind:
+             create_host_path: false
          - "./work:/work"
          - "./config:/config"
        restart: unless-stopped
@@ -31,12 +37,12 @@ You need Linux, Docker with Compose, a compatible Blu-ray writer, and blank BD-R
    ```sh
    mkdir -p data
    mkdir -m 700 -p work config
-   docker compose -f compose.local.yaml up --build -d
+   docker compose -f compose.yaml up -d
    ```
 
 3. Open <http://localhost:3000>. Insert a blank disc, choose a size limit and optional passphrase, and start the backup. Follow the prompts for subsequent discs.
 
-The example builds locally and binds the web port to localhost. The repository's [compose.yaml](compose.yaml) is a separate configuration that binds to all host IPv4 interfaces by default; edit its drive and mounts before running `docker compose up --build -d`.
+The example pulls the published image and exposes port 3000 on all host interfaces. The repository's [docker-compose.yml](docker-compose.yml) instead builds locally; edit its drive and mounts before running `docker compose -f docker-compose.yml up --build -d`.
 
 **Security:** The app has no login, and HTTP does not protect passphrases. Never expose it to the internet; use a trusted network, firewall, SSH tunnel, or secured HTTPS proxy with access controls. Protect the source, work, and config directories. The config database contains unencrypted filenames, including for encrypted backups; Telegram tokens are also stored unencrypted. Keep your encryption passphrase safe: without it, encrypted backups cannot be recovered.
 
