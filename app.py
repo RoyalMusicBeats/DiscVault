@@ -34,6 +34,7 @@ RECOVERY_DIR = Path(os.environ.get("RECOVERY_DIR", "/recovery"))
 DEVICE = os.environ.get("DISC_DEVICE", "/dev/sr0")
 PORT = int(os.environ.get("PORT", "3000"))
 PAGE = Path(__file__).with_name("index.html").read_bytes()
+FAVICON = Path(__file__).with_name("favicon.ico").read_bytes()
 CAPACITIES = {"25": 25_000_000_000, "50": 50_000_000_000, "100": 100_000_000_000}
 BURN_HEADROOM = 1024 * 1024
 ISO_OVERHEAD_RESERVE = 32 * 1024 * 1024
@@ -561,31 +562,39 @@ def read_telegram_settings(path):
     return config
 
 
-def write_telegram_settings(config, exclusive=False):
+def write_private_json(path, config, prefix, error_message, exclusive=False):
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CONFIG,
-                                         prefix=".telegram-settings-", delete=False) as file:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=prefix, delete=False) as file:
             temporary = Path(file.name)
             json.dump(config, file)
             file.flush()
             os.fsync(file.fileno())
         if exclusive:
-            os.link(temporary, CONFIG / "telegram-settings.json")
+            os.link(temporary, path)
             temporary.unlink()
         else:
-            os.replace(temporary, CONFIG / "telegram-settings.json")
+            os.replace(temporary, path)
         temporary = None
     except FileExistsError as exc:
         if exclusive:
             return False
-        raise RuntimeError("Could not save Telegram settings. Check the config directory permissions.") from exc
+        raise RuntimeError(error_message) from exc
     except OSError as exc:
-        raise RuntimeError("Could not save Telegram settings. Check the config directory permissions.") from exc
+        raise RuntimeError(error_message) from exc
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
     return True
+
+
+def write_telegram_settings(config, exclusive=False):
+    return write_private_json(
+        CONFIG / "telegram-settings.json", config, ".telegram-settings-",
+        "Could not save Telegram settings. Check the config directory permissions.",
+        exclusive=exclusive,
+    )
 
 
 def load_telegram_settings():
@@ -641,6 +650,58 @@ def save_telegram_settings(data):
 def public_telegram_settings(config):
     return {"enabled": config["enabled"], "chat_id": config["chat_id"],
             "has_token": bool(config["token"]), "events": config["events"]}
+
+
+def read_backup_settings(path):
+    try:
+        with path.open(encoding="utf-8") as file:
+            config = json.load(file)
+    except FileNotFoundError:
+        raise
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise RuntimeError("Could not read the saved backup settings.") from exc
+    if (not isinstance(config, dict) or not isinstance(config.get("passphrase"), str)
+            or not isinstance(config.get("auto_eject"), bool)
+            or any(char in config["passphrase"] for char in ("\n", "\r", "\x00"))):
+        raise RuntimeError("Saved backup settings are invalid.")
+    return {"passphrase": config["passphrase"], "auto_eject": config["auto_eject"]}
+
+
+def write_backup_settings(config):
+    return write_private_json(
+        CONFIG / "backup-settings.json", config, ".backup-settings-",
+        "Could not save backup settings. Check the config directory permissions.",
+    )
+
+
+def load_backup_settings():
+    with settings_lock:
+        try:
+            config = read_backup_settings(CONFIG / "backup-settings.json")
+        except FileNotFoundError:
+            return {"passphrase": "", "auto_eject": True, "saved": False}
+        config["saved"] = True
+        return config
+
+
+def save_backup_settings(data):
+    with settings_lock:
+        current = load_backup_settings()
+        passphrase = data.get("passphrase")
+        clear_passphrase = data.get("clear_passphrase")
+        auto_eject = data.get("auto_eject")
+        if (not isinstance(passphrase, str) or not isinstance(clear_passphrase, bool)
+                or not isinstance(auto_eject, bool)
+                or any(char in passphrase for char in ("\n", "\r", "\x00"))):
+            raise ValueError("Invalid backup settings.")
+        if passphrase and clear_passphrase:
+            raise ValueError("Enter a new passphrase or remove the saved passphrase, not both.")
+        passphrase = "" if clear_passphrase else passphrase or current["passphrase"]
+        write_backup_settings({"passphrase": passphrase, "auto_eject": auto_eject})
+
+
+def public_backup_settings(config):
+    return {"auto_eject": config["auto_eject"], "has_passphrase": bool(config["passphrase"])}
 
 
 def send_telegram_message(config, text):
@@ -1612,6 +1673,8 @@ class Handler(BaseHTTPRequestHandler):
         path = url.path
         if path == "/":
             self.respond(200, PAGE, "text/html; charset=utf-8")
+        elif path == "/favicon.ico":
+            self.respond(200, FAVICON, "image/x-icon")
         elif path in ("/recover", "/settings"):
             self.respond(200, PAGE, "text/html; charset=utf-8")
         elif path == "/api/status":
@@ -1636,6 +1699,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/telegram-settings":
             try:
                 self.json_response(200, public_telegram_settings(load_telegram_settings()))
+            except RuntimeError as exc:
+                self.json_response(500, {"error": str(exc)})
+        elif path == "/api/backup-settings":
+            try:
+                self.json_response(200, public_backup_settings(load_backup_settings()))
             except RuntimeError as exc:
                 self.json_response(500, {"error": str(exc)})
         elif path == "/api/backup-history":
@@ -1694,7 +1762,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/backup", "/api/recover", "/api/next-disc",
-                             "/api/telegram-settings", "/api/telegram-test",
+                             "/api/telegram-settings", "/api/backup-settings", "/api/telegram-test",
                              "/api/cancel", "/api/eject-disc"):
             self.json_response(404, {"error": "Not found"})
             return
@@ -1749,6 +1817,17 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self.json_response(200, {"message": "Telegram settings saved."})
                 return
+            if self.path == "/api/backup-settings":
+                try:
+                    save_backup_settings(data)
+                except ValueError as exc:
+                    self.json_response(400, {"error": str(exc)})
+                    return
+                except RuntimeError as exc:
+                    self.json_response(500, {"error": str(exc)})
+                    return
+                self.json_response(200, {"message": "Backup settings saved."})
+                return
             if self.path == "/api/next-disc":
                 if data.get("confirmed") is not True:
                     raise ValueError("Confirm that a blank disc was inserted")
@@ -1775,10 +1854,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(202, {"message": "Cancellation requested; the current disc operation may need to finish."})
                 return
             capacity = data.get("capacity")
-            passphrase = data.get("passphrase", "")
             set_id = data.get("set_id", default_set_id())
             notify = data.get("notify_telegram", True)
-            auto_eject = data.get("auto_eject", True)
+            if self.path == "/api/backup":
+                backup_settings = load_backup_settings()
+                passphrase = backup_settings["passphrase"]
+                auto_eject = backup_settings["auto_eject"]
+            else:
+                passphrase = data.get("passphrase", "")
+                auto_eject = data.get("auto_eject", True)
             incremental_mode = data.get("incremental_mode", "full")
             base_id = data.get("incremental_base_id")
             selected_paths = expected_hash = None

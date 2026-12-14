@@ -2,10 +2,10 @@ services:
   backup:
     build: .
     environment:
-      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
-      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      PUID: "${PUID:-}"
+      PGID: "${PGID:-}"
     ports:
-      - "${BIND_ADDRESS:-0.0.0.0}:3000:3000"
+      - "${BIND_ADDRESS:-0.0.0.0}:${HOST_PORT:-3000}:3000"
     devices:
       - "/dev/sr1:/dev/sr0"
     volumes:

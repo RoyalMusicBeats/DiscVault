@@ -36,8 +36,38 @@ jobs:
           port=$(docker port "$container" 3000/tcp | cut -d: -f2)
           curl --fail --silent --show-error --retry 10 --retry-all-errors \
             --retry-delay 1 "http://127.0.0.1:$port/" | grep "Blu-ray Backup" >/dev/null
+          curl --fail --silent --show-error --output /tmp/discvault-favicon.ico \
+            --write-out '%{content_type}' "http://127.0.0.1:$port/favicon.ico" | grep -Fx 'image/x-icon'
+          cmp favicon.ico /tmp/discvault-favicon.ico
           curl --fail --silent --show-error "http://127.0.0.1:$port/api/status" |
             python3 -c 'import json, sys; status = json.load(sys.stdin); assert status["running"] is False and status["phase"] == "Idle"'
+          curl --fail --silent --show-error "http://127.0.0.1:$port/api/backup-settings" |
+            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": True, "has_passphrase": False}'
+          curl --fail --silent --show-error \
+            --header 'Content-Type: application/json' \
+            --data '{"passphrase":"smoke-test-passphrase","clear_passphrase":false,"auto_eject":false}' \
+            "http://127.0.0.1:$port/api/backup-settings" >/dev/null
+          curl --fail --silent --show-error "http://127.0.0.1:$port/api/backup-settings" |
+            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": False, "has_passphrase": True}'
+          docker exec "$container" python -c \
+            'import pathlib, stat; assert stat.S_IMODE(pathlib.Path("/tmp/backup-settings.json").stat().st_mode) == 0o600'
+          curl --fail --silent --show-error \
+            --header 'Content-Type: application/json' \
+            --data '{"passphrase":"","clear_passphrase":true,"auto_eject":true}' \
+            "http://127.0.0.1:$port/api/backup-settings" >/dev/null
+          curl --fail --silent --show-error "http://127.0.0.1:$port/api/backup-settings" |
+            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": True, "has_passphrase": False}'
+          docker run --rm --tmpfs /ownership-check:rw,mode=777 \
+            --env PUID=65534 --env PGID=65534 "$IMAGE" python -c \
+            'import os, pathlib; p = pathlib.Path("/ownership-check/output"); p.write_text("ok"); s = p.stat(); assert (os.getuid(), os.getgid(), s.st_uid, s.st_gid) == (65534, 65534, 65534, 65534)'
+          if docker run --rm --env PUID=65534 "$IMAGE" python -c 'pass'; then
+            echo "Container unexpectedly started with only PUID configured." >&2
+            exit 1
+          fi
+          if docker run --rm --env PUID=invalid --env PGID=65534 "$IMAGE" python -c 'pass'; then
+            echo "Container unexpectedly started with a non-numeric PUID." >&2
+            exit 1
+          fi
 
       - name: Log in to GitHub Container Registry
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

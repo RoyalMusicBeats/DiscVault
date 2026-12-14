@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blu-ray Backup</title>
+  <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
   <style>
     :root {
       color-scheme: dark;
@@ -52,15 +53,10 @@
     }
     .brand { display: inline-flex; align-items: center; gap: 11px; color: #f1f5ff; font-weight: 800; text-decoration: none; letter-spacing: -.02em; }
     .brand-mark {
-      width: 29px;
-      height: 29px;
-      display: grid;
-      place-items: center;
-      border: 1px solid rgba(91, 220, 247, .7);
-      border-radius: 9px;
-      color: var(--cyan);
-      background: linear-gradient(145deg, rgba(47, 173, 228, .24), rgba(71, 117, 255, .16));
-      box-shadow: 0 0 20px rgba(49, 184, 232, .16);
+      width: 36px;
+      height: 36px;
+      display: block;
+      object-fit: contain;
     }
     .topbar-note, .status-pill { color: #a5b4ce; font-size: .72rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
     .topbar-note { display: inline-flex; align-items: center; gap: 9px; }
@@ -80,11 +76,26 @@
     h1 span { color: transparent; background: linear-gradient(90deg, #68bcff, #45e0d1); background-clip: text; -webkit-background-clip: text; }
     .hero-copy { max-width: 650px; margin: 14px 0 0; color: var(--muted); line-height: 1.65; }
     .hero-badge { flex: 0 0 auto; padding: 9px 13px; border: 1px solid rgba(89, 205, 235, .24); border-radius: 999px; color: #a7ddec; background: rgba(32, 99, 133, .13); font-size: .75rem; font-weight: 700; }
+    .backup-workflow { margin-bottom: 18px; padding: 20px 24px; }
+    .backup-workflow h2 { margin-bottom: 14px; }
+    .workflow-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .workflow-steps li { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); background: rgba(5, 11, 24, .3); }
+    .workflow-steps li[aria-current="step"] { border-color: rgba(69, 217, 237, .55); color: #e7fbff; background: rgba(32, 99, 133, .2); }
+    .workflow-steps li[data-state="complete"] { border-color: rgba(92, 221, 175, .38); color: #c8ffe3; }
+    .workflow-steps li[data-state="attention"] { border-color: rgba(242, 123, 108, .5); color: #ffbdad; }
+    .workflow-number { flex: 0 0 29px; width: 29px; height: 29px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; font-size: .8rem; font-weight: 800; }
+    .workflow-copy { min-width: 0; }
+    .workflow-copy strong, .workflow-copy small { display: block; }
+    .workflow-copy strong { font-size: .88rem; }
+    .workflow-copy small { margin-top: 3px; color: var(--muted); font-size: .74rem; line-height: 1.35; }
+    #backup-workflow-guidance { margin: 14px 0 0; }
     h2 { margin: 0 0 18px; font-size: 1.12rem; letter-spacing: -.02em; }
     p { color: var(--muted); line-height: 1.55; }
     .top-grid, .bottom-grid { display: grid; gap: 18px; }
     .top-grid { grid-template-columns: minmax(0, 1.25fr) minmax(320px, .75fr); }
     .bottom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 18px; }
+    .settings-sections { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, .75fr); gap: 18px; align-items: start; }
+    .settings-sections #settings-form { grid-row: span 3; }
     .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
     .field-group { min-width: 0; }
     .full-width { grid-column: 1 / -1; }
@@ -173,7 +184,10 @@
       .topbar-note { display: none; }
       main { padding: 38px 20px 52px; }
       .hero { align-items: flex-start; flex-direction: column; gap: 18px; }
-      .top-grid, .bottom-grid { grid-template-columns: 1fr; }
+      .top-grid, .bottom-grid, .settings-sections { grid-template-columns: 1fr; }
+      .settings-sections #settings-form { grid-row: auto; }
+      .workflow-steps { grid-template-columns: 1fr; }
+      .backup-workflow { padding: 19px; }
       .field-grid, .event-grid { grid-template-columns: 1fr; }
       .event-grid legend, .full-width { grid-column: auto; }
       .catalog-search-row { grid-template-columns: 1fr; }
@@ -185,7 +199,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="/">
-    <span class="brand-mark" aria-hidden="true">✦</span>
+    <img class="brand-mark" src="/favicon.ico?v=1" alt="">
     <span>Blu-ray Backup</span>
   </a>
   <nav class="nav" aria-label="Main navigation">
@@ -203,6 +217,24 @@
       <p class="hero-copy">Compress, encrypt, and verify your backup across physical Blu-ray media. Your files stay on your hardware.</p>
     </div>
     <span class="hero-badge">● &nbsp; PRIVATE BY DESIGN</span>
+  </section>
+  <section class="card backup-workflow" aria-labelledby="backup-workflow-heading">
+    <h2 id="backup-workflow-heading">Backup process</h2>
+    <ol class="workflow-steps" aria-label="Backup steps">
+      <li data-backup-step="configure" data-state="current" aria-current="step">
+        <span class="workflow-number">1</span>
+        <span class="workflow-copy"><strong>Configure</strong><small>Choose options and identify your set</small></span>
+      </li>
+      <li data-backup-step="readiness" data-state="upcoming">
+        <span class="workflow-number">2</span>
+        <span class="workflow-copy"><strong>Check readiness</strong><small>Confirm the drive and workspace are ready</small></span>
+      </li>
+      <li data-backup-step="writing" data-state="upcoming">
+        <span class="workflow-number">3</span>
+        <span class="workflow-copy"><strong>Write and verify</strong><small>Follow prompts for each disc</small></span>
+      </li>
+    </ol>
+    <p id="backup-workflow-guidance" role="status" aria-live="polite">Set your backup options, then check drive and workspace readiness before starting.</p>
   </section>
   <div class="top-grid">
   <form class="card" id="backup-form">
@@ -238,13 +270,9 @@
         <label for="incremental-base">Completed predecessor</label>
         <select id="incremental-base"><option value="">Select a predecessor</option></select>
       </div>
-      <div class="field-group full-width">
-        <label for="passphrase">Encryption passphrase (optional)</label>
-        <input id="passphrase" type="password" autocomplete="new-password" placeholder="Leave empty for no encryption">
-        <p class="hint">Enter it once for this backup set. AES-256 encrypts the complete archive before it is split across discs. The passphrase is not saved; keep it safe because it cannot be recovered.</p>
-      </div>
     </div>
-    <label class="check"><input id="auto-eject" type="checkbox" checked> Eject each disc after it has been verified.</label>
+    <p id="backup-encryption-status" class="hint" role="status">Loading saved encryption setting...</p>
+    <p class="hint">Manage encryption in <a href="/settings">Settings</a>. Recovery requires the original passphrase used for each backup.</p>
     <div class="full-width">
       <h2>Preflight checks</h2>
       <p id="backup-preflight" class="preflight-status" role="status">Checking readiness...</p>
@@ -277,7 +305,7 @@
   <section class="card" aria-live="polite">
     <div class="card-heading">
       <div><p class="eyebrow">JOB MONITOR</p><h2>Backup status</h2></div>
-      <span class="status-pill">STEP 02</span>
+      <span class="status-pill">STEP 03</span>
     </div>
     <div id="phase">Connecting...</div>
     <p id="set-status"></p>
@@ -384,10 +412,10 @@
       <div>
         <p class="eyebrow">YOUR OFFLINE ARCHIVE</p>
         <h1>Settings</h1>
-        <p class="hero-copy">Configure Telegram notifications and choose which events to receive.</p>
+        <p class="hero-copy">Manage notifications, optical drive controls, and storage diagnostics.</p>
       </div>
     </section>
-    <div class="top-grid">
+    <div class="settings-sections">
       <form class="card" id="settings-form">
         <div class="card-heading">
           <div><p class="eyebrow">NOTIFICATIONS</p><h2>Telegram</h2></div>
@@ -420,16 +448,45 @@
           <p class="hint full-width">The test uses the saved bot token and chat ID. Save changes before testing.</p>
           <p id="settings-message" class="full-width" role="status" aria-live="polite"></p>
         </div>
+        <h2>About notifications</h2>
+        <p>Notifications include the job type and outcome; disc reminders also include the set ID and disc number. They never include your passphrase or file names.</p>
+        <p>The bot token is stored in a private file, but is not encrypted. Anyone who can reach this web UI can change these settings.</p>
+        <p class="hint">The container needs internet access to Telegram. See the README for bot setup and chat ID instructions.</p>
       </form>
-      <section class="card">
-        <h2>Optical drive</h2>
+      <form class="card" id="backup-settings-form">
+        <div class="card-heading">
+          <div><p class="eyebrow">BACKUP DEFAULTS</p><h2>Encryption and disc handling</h2></div>
+        </div>
+        <div class="field-group">
+          <label for="backup-passphrase">Encryption passphrase for new backups</label>
+          <input id="backup-passphrase" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved passphrase">
+          <p id="backup-passphrase-hint" class="hint">No passphrase is saved. Future backups will be unencrypted unless you set one.</p>
+        </div>
+        <div class="field-group">
+          <label for="backup-passphrase-confirm">Confirm new passphrase</label>
+          <input id="backup-passphrase-confirm" type="password" autocomplete="new-password">
+        </div>
+        <label class="check"><input id="clear-backup-passphrase" type="checkbox"> Remove saved passphrase; future backups will be unencrypted</label>
+        <label class="check"><input id="auto-eject" type="checkbox" checked> Eject each disc after it has been verified</label>
+        <div class="form-actions"><button id="backup-settings-submit" type="submit" disabled>Save backup defaults</button></div>
+        <p id="backup-settings-message" role="status" aria-live="polite"></p>
+        <p class="hint">The passphrase is saved unencrypted in <code>/config/backup-settings.json</code> (file mode 0600). Anyone who can read the config directory can decrypt backups. The app has no login and uses plain HTTP by default; only save it on a trusted network or behind protected HTTPS access. These defaults apply to new backups; recovery still requires each backup's original passphrase.</p>
+      </form>
+      <section class="card" aria-labelledby="drive-settings-heading">
+        <div class="card-heading">
+          <div><p class="eyebrow">DRIVE</p><h2 id="drive-settings-heading">Optical drive</h2></div>
+        </div>
         <p>Eject the disc in the drive when no backup or recovery is running.</p>
         <button id="eject-disc" class="secondary" type="button">Eject disc</button>
         <p id="eject-message" role="status" aria-live="polite"></p>
-        <h2>About notifications</h2>
-        <p>Notifications include the job type and outcome; disc reminders also include the set ID and disc number. They never include your passphrase or file names.</p>
-        <p>Settings are saved in the config directory. The bot token is stored in a private file, but is not encrypted. Anyone who can reach this web UI can change these settings.</p>
-        <p class="hint">The container needs internet access to Telegram. See the README for bot setup and chat ID instructions.</p>
+      </section>
+      <section class="card" aria-labelledby="storage-settings-heading">
+        <div class="card-heading">
+          <div><p class="eyebrow">STORAGE / DIAGNOSTICS</p><h2 id="storage-settings-heading">Storage and diagnostics</h2></div>
+        </div>
+        <p>Default Compose mounts: <code>./data</code> → <code>/data</code> (read-only source), <code>./temp</code> → <code>/temp</code> (working files), <code>./config</code> → <code>/config</code> (settings and history), and <code>./recovery</code> → <code>/recovery</code> (restored files).</p>
+        <p>Use the readiness checks to diagnose drive access and available workspace space.</p>
+        <p><a href="/">Backup diagnostics</a> · <a href="/recover">Recovery diagnostics</a></p>
       </section>
     </div>
   </div>
@@ -449,6 +506,11 @@
     document.querySelector('#incremental-base-fields').hidden = !active;
     incrementalBase.required = active;
   });
+  for (const control of form.querySelectorAll('input:not(#confirmed), select')) {
+    control.addEventListener('change', () => {
+      setBackupWorkflow('configure', 'Backup options changed. Check readiness again before starting.');
+    });
+  }
   const setStatus = document.querySelector('#set-status');
   const discCapacity = document.querySelector('#disc-capacity');
   const capacityValue = document.querySelector('#capacity-value');
@@ -460,6 +522,25 @@
   const discs = document.querySelector('#disc-list');
   const rescan = document.querySelector('#rescan');
   const nextDisc = document.querySelector('#next-disc');
+  const workflowGuidance = document.querySelector('#backup-workflow-guidance');
+  const workflowSteps = [...document.querySelectorAll('[data-backup-step]')];
+  let backupWorkflowStage = 'configure';
+  function setBackupWorkflow(stage, guidance, outcome = 'current') {
+    const currentIndex = ['configure', 'readiness', 'writing'].indexOf(stage);
+    backupWorkflowStage = stage;
+    for (const [index, item] of workflowSteps.entries()) {
+      const state = outcome === 'complete' || index < currentIndex
+        ? 'complete'
+        : index === currentIndex ? (outcome === 'attention' ? 'attention' : 'current') : 'upcoming';
+      item.dataset.state = state;
+      if (state === 'current' || state === 'attention') item.setAttribute('aria-current', 'step');
+      else item.removeAttribute('aria-current');
+    }
+    if (workflowGuidance.textContent !== guidance) workflowGuidance.textContent = guidance;
+  }
+  function preflightReady(result) {
+    return result.drive_ready && !result.work_error && !result.source_error;
+  }
   function renderJobDetails(job, status) {
     const active = status.job_type === job;
     const progress = document.querySelector(`#${job}-progress`);
@@ -548,10 +629,14 @@
     preflightVersion.backup++;
     document.querySelector('#backup-preflight').textContent = 'Capacity changed. Recheck readiness before starting.';
     document.querySelector('#backup-preflight-check').disabled = false;
+    setBackupWorkflow('configure', 'Capacity changed. Check readiness again before starting.');
   }
   async function preflightBeforeStart(job, selectedCapacity) {
+    if (job === 'backup') {
+      setBackupWorkflow('readiness', 'Checking the drive, source, and temporary workspace.');
+    }
     const result = await checkPreflight(job, selectedCapacity);
-    if (!result.drive_ready || result.work_error || result.source_error) {
+    if (!preflightReady(result)) {
       throw new Error('Resolve the preflight errors above and recheck readiness.');
     }
     const insufficient = job === 'backup'
@@ -560,6 +645,12 @@
     const warning = job === 'backup' ? 'Available work space is below the estimate.' : 'No free work space is reported.';
     if (insufficient && !window.confirm(`${warning} The job may fail. Continue anyway?`)) {
       throw new Error('Job not started. Free work space and try again.');
+    }
+    if (job === 'backup') {
+      const guidance = insufficient
+        ? 'Readiness checks passed with a low-space warning. Review the warning and confirmation before starting.'
+        : 'Readiness checks passed. Review your options and confirmation, then start the backup.';
+      setBackupWorkflow('writing', guidance);
     }
   }
   function renderDiscs() {
@@ -663,6 +754,17 @@
       written = status.discs_written;
       actualTotal = status.discs_total;
       if (status.running && status.disc_capacity) capacity.value = status.disc_capacity;
+      if (status.job_type === 'backup' && status.running) {
+        const guidance = status.waiting_for_disc
+          ? `Insert disc ${status.current_disc} of ${status.discs_total} for set ${status.backup_set_id}, then continue from Backup status.`
+          : 'Backup in progress. Follow Backup status and insert each requested disc.';
+        setBackupWorkflow('writing', guidance);
+      } else if (status.job_type === 'backup' && status.phase === 'Complete' && backupWorkflowStage !== 'configure') {
+        setBackupWorkflow('writing', 'Backup completed. Check Backup status and history for the verified disc count.', 'complete');
+      } else if (status.job_type === 'backup' && ['Failed', 'Cancelled'].includes(status.phase)
+          && backupWorkflowStage !== 'configure') {
+        setBackupWorkflow('writing', 'The backup did not complete. Review Backup status, resolve the reported issue, and try again.', 'attention');
+      }
       renderDiscs();
       if (!status.running && !submitting) measureDiscCapacity(true);
       button.disabled = status.running || submitting;
@@ -684,14 +786,13 @@
     capacity.disabled = true;
     try {
       await preflightBeforeStart('backup', selectedCapacity);
+      setBackupWorkflow('writing', 'Starting backup. Follow Backup status and insert each requested disc.');
       const response = await apiFetch('/api/backup', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           capacity: selectedCapacity,
           set_id: setId.value,
-          passphrase: document.querySelector('#passphrase').value,
-          auto_eject: document.querySelector('#auto-eject').checked,
           incremental_mode: incrementalMode.value,
           ...(incrementalMode.value === 'incremental' ? {incremental_base_id: Number(incrementalBase.value)} : {}),
           confirmed: document.querySelector('#confirmed').checked
@@ -699,7 +800,6 @@
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not start backup');
-      document.querySelector('#passphrase').value = '';
       document.querySelector('#confirmed').checked = false;
       submitting = false;
       await refresh();
@@ -709,10 +809,41 @@
       submitting = false;
       button.disabled = false;
       capacity.disabled = false;
+      const failedAtReadiness = backupWorkflowStage === 'readiness';
+      setBackupWorkflow(
+        failedAtReadiness ? 'readiness' : 'writing',
+        failedAtReadiness
+          ? 'Readiness checks did not pass. Resolve the listed issue and recheck before starting.'
+          : `Could not start the backup: ${error.message}`,
+        failedAtReadiness ? 'current' : 'attention'
+      );
     }
   });
-  document.querySelector('#backup-preflight-check').addEventListener('click', () => {
-    checkPreflight('backup', capacity.value).catch(error => console.error('Preflight check failed:', error.message));
+  document.querySelector('#backup-preflight-check').addEventListener('click', async () => {
+    const version = preflightVersion.backup + 1;
+    setBackupWorkflow('readiness', 'Checking the drive, source, and temporary workspace.');
+    try {
+      const result = await checkPreflight('backup', capacity.value);
+      if (version !== preflightVersion.backup) return;
+      if (!preflightReady(result)) {
+        setBackupWorkflow('readiness', 'Resolve the readiness errors above, then check again.');
+        return;
+      }
+      const lowSpace = result.work_free_bytes !== null
+        && result.estimated_work_bytes !== null
+        && result.work_free_bytes < result.estimated_work_bytes;
+      setBackupWorkflow(
+        'writing',
+        lowSpace
+          ? 'Readiness checks passed with a low-space warning. Review the warning and confirmation before starting.'
+          : 'Readiness checks passed. Review your options and confirmation, then start the backup.'
+      );
+    } catch (error) {
+      if (version === preflightVersion.backup) {
+        setBackupWorkflow('readiness', 'Could not complete the readiness check. Review the error above and try again.');
+      }
+      console.error('Preflight check failed:', error.message);
+    }
   });
   nextDisc.addEventListener('click', async () => {
     continuing = true;
@@ -781,10 +912,16 @@
     const settingsForm = document.querySelector('#settings-form');
     const settingsSubmit = document.querySelector('#settings-submit');
     const telegramTest = document.querySelector('#telegram-test');
+    const backupSettingsForm = document.querySelector('#backup-settings-form');
+    const backupSettingsSubmit = document.querySelector('#backup-settings-submit');
     const ejectDisc = document.querySelector('#eject-disc');
     const settingsMessage = document.querySelector('#settings-message');
+    const backupSettingsMessage = document.querySelector('#backup-settings-message');
     const ejectMessage = document.querySelector('#eject-message');
     const tokenInput = document.querySelector('#telegram-token');
+    const backupPassphrase = document.querySelector('#backup-passphrase');
+    const backupPassphraseConfirm = document.querySelector('#backup-passphrase-confirm');
+    const clearBackupPassphrase = document.querySelector('#clear-backup-passphrase');
     const events = {
       backup_complete: document.querySelector('#event-backup-complete'),
       backup_failed: document.querySelector('#event-backup-failed'),
@@ -809,6 +946,25 @@
         return true;
       } catch (error) {
         settingsMessage.textContent = error.message;
+        return false;
+      }
+    }
+    async function loadBackupSettings() {
+      try {
+        const response = await apiFetch('/api/backup-settings', {cache: 'no-store'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not load backup settings.');
+        document.querySelector('#auto-eject').checked = result.auto_eject;
+        document.querySelector('#backup-passphrase-hint').textContent = result.has_passphrase
+          ? 'A passphrase is saved. Leave both fields blank to keep it, or enter and confirm a replacement.'
+          : 'No passphrase is saved. Future backups will be unencrypted unless you set one.';
+        backupPassphrase.placeholder = result.has_passphrase
+          ? 'Leave blank to keep the saved passphrase'
+          : 'Leave blank for unencrypted backups';
+        backupSettingsSubmit.disabled = false;
+        return true;
+      } catch (error) {
+        backupSettingsMessage.textContent = error.message;
         return false;
       }
     }
@@ -839,6 +995,41 @@
       } finally {
         settingsSubmit.disabled = false;
         telegramTest.disabled = false;
+      }
+    });
+    backupSettingsForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const passphrase = backupPassphrase.value;
+      if (clearBackupPassphrase.checked && passphrase) {
+        backupSettingsMessage.textContent = 'Clear the saved passphrase or enter a new one, not both.';
+        return;
+      }
+      if (passphrase !== backupPassphraseConfirm.value) {
+        backupSettingsMessage.textContent = 'The new passphrases do not match.';
+        return;
+      }
+      backupSettingsSubmit.disabled = true;
+      backupSettingsMessage.textContent = 'Saving backup defaults...';
+      try {
+        const response = await apiFetch('/api/backup-settings', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            passphrase,
+            clear_passphrase: clearBackupPassphrase.checked,
+            auto_eject: document.querySelector('#auto-eject').checked
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not save backup settings.');
+        backupPassphrase.value = '';
+        backupPassphraseConfirm.value = '';
+        clearBackupPassphrase.checked = false;
+        if (await loadBackupSettings()) backupSettingsMessage.textContent = result.message;
+      } catch (error) {
+        backupSettingsMessage.textContent = error.message;
+      } finally {
+        backupSettingsSubmit.disabled = false;
       }
     });
     telegramTest.addEventListener('click', async () => {
@@ -880,6 +1071,7 @@
       }
     });
     loadSettings();
+    loadBackupSettings();
   } else if (isRecovery) {
     const recoveryForm = document.querySelector('#recovery-form');
     const recoveryButton = document.querySelector('#recover-submit');
@@ -1103,6 +1295,20 @@
     checkPreflight('recovery').catch(error => console.error('Preflight check failed:', error.message));
     setInterval(refreshRecovery, 3000);
   } else {
+    async function loadBackupEncryptionStatus() {
+      const output = document.querySelector('#backup-encryption-status');
+      try {
+        const response = await apiFetch('/api/backup-settings', {cache: 'no-store'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not load backup settings.');
+        output.textContent = result.has_passphrase
+          ? 'Encryption is enabled. New backups will use the saved passphrase.'
+          : 'No saved encryption passphrase. New backups will be unencrypted.';
+      } catch (error) {
+        output.textContent = error.message;
+      }
+    }
+    loadBackupEncryptionStatus();
     refresh();
     measureSource();
     checkPreflight('backup', capacity.value).catch(error => console.error('Preflight check failed:', error.message));
