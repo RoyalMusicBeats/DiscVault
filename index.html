@@ -75,7 +75,6 @@
     h1 { max-width: 700px; margin: 0; font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.02; letter-spacing: -.055em; }
     h1 span { color: transparent; background: linear-gradient(90deg, #68bcff, #45e0d1); background-clip: text; -webkit-background-clip: text; }
     .hero-copy { max-width: 650px; margin: 14px 0 0; color: var(--muted); line-height: 1.65; }
-    .hero-badge { flex: 0 0 auto; padding: 9px 13px; border: 1px solid rgba(89, 205, 235, .24); border-radius: 999px; color: #a7ddec; background: rgba(32, 99, 133, .13); font-size: .75rem; font-weight: 700; }
     .backup-workflow { margin-bottom: 18px; padding: 20px 24px; }
     .backup-workflow h2 { margin-bottom: 14px; }
     .workflow-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -129,6 +128,7 @@
     select:focus, input:focus { outline: 2px solid rgba(69, 217, 237, .4); border-color: var(--cyan); }
     .hint { margin: 8px 0 0; font-size: .83rem; }
     .check { display: flex; gap: 10px; align-items: flex-start; line-height: 1.5; font-weight: 400; }
+    .check[hidden] { display: none; }
     input[type=checkbox] { margin-top: 5px; accent-color: var(--cyan); }
     button {
       min-height: 44px;
@@ -216,7 +216,6 @@
       <h1>Backup</h1>
       <p class="hero-copy">Compress, encrypt, and verify your backup across physical Blu-ray media. Your files stay on your hardware.</p>
     </div>
-    <span class="hero-badge">● &nbsp; PRIVATE BY DESIGN</span>
   </section>
   <section class="card backup-workflow" aria-labelledby="backup-workflow-heading">
     <h2 id="backup-workflow-heading">Backup process</h2>
@@ -353,7 +352,7 @@
           <div class="field-group">
             <label for="recovery-passphrase">Encryption passphrase</label>
             <input id="recovery-passphrase" type="password" autocomplete="current-password" placeholder="Leave empty for an unencrypted backup">
-            <p class="hint">Enter the original passphrase for an encrypted set. It is not saved.</p>
+            <p class="hint">Enter the original passphrase for symmetric encryption. OpenPGP/YubiKey-encrypted backups must be decrypted with GnuPG on a host with the matching private key; the built-in recovery cannot access a YubiKey.</p>
           </div>
         <fieldset class="full-width">
           <legend>Selective recovery (optional)</legend>
@@ -455,22 +454,58 @@
       </form>
       <form class="card" id="backup-settings-form">
         <div class="card-heading">
-          <div><p class="eyebrow">BACKUP DEFAULTS</p><h2>Encryption and disc handling</h2></div>
+          <div><p class="eyebrow">BACKUP DEFAULTS</p><h2>Encryption, compression and disc handling</h2></div>
         </div>
+        <p class="hint">Saved passphrase: <span id="backup-passphrase-status" class="status-pill" role="status" aria-live="polite">Checking</span></p>
+        <div>
+          <div class="field-group">
+            <label for="backup-passphrase">Encryption passphrase for new backups</label>
+            <input id="backup-passphrase" type="password" autocomplete="new-password" placeholder="Enter a new passphrase">
+            <p id="backup-passphrase-hint" class="hint">Checking saved passphrase settings.</p>
+          </div>
+          <div class="field-group">
+            <label for="backup-passphrase-confirm">Confirm new passphrase</label>
+            <input id="backup-passphrase-confirm" type="password" autocomplete="new-password">
+          </div>
+          <div class="form-actions">
+            <button id="generate-backup-passphrase" class="secondary" type="button">Generate passphrase</button>
+            <button id="copy-backup-passphrase" class="secondary" type="button">Copy passphrase</button>
+          </div>
+          <label class="check"><input id="show-backup-passphrase" type="checkbox"> Show passphrases</label>
+          <p class="hint">Generates 38 uppercase and lowercase Modhex letters locally in your browser, compatible with YubiKey static passwords. Copy and save a separate copy before saving your settings; existing backups still need their original passphrase.</p>
+          <div class="field-group">
+            <label for="encryption-algorithm">Encryption algorithm</label>
+            <select id="encryption-algorithm">
+              <option value="AES128">AES-128 (128-bit key)</option>
+              <option value="AES192">AES-192 (192-bit key)</option>
+              <option value="AES256">AES-256 (256-bit key, default)</option>
+            </select>
+            <p class="hint">Used only when a passphrase is saved. A strong, unique passphrase remains important.</p>
+          </div>
+        </div>
+        <label id="encryption-change-warning" class="check warning" hidden><input id="confirm-encryption-change" type="checkbox"> Public-key encryption has been removed. I understand new backups will use the selected passphrase, or be unencrypted if none is set.</label>
         <div class="field-group">
-          <label for="backup-passphrase">Encryption passphrase for new backups</label>
-          <input id="backup-passphrase" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved passphrase">
-          <p id="backup-passphrase-hint" class="hint">No passphrase is saved. Future backups will be unencrypted unless you set one.</p>
+          <label for="compression-level">Compression level</label>
+          <select id="compression-level">
+            <option value="0">0 — Fastest, least compression</option>
+            <option value="1">1 — Very fast</option>
+            <option value="2">2 — Faster</option>
+            <option value="3">3 — Fast</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6 — Balanced</option>
+            <option value="7">7</option>
+            <option value="8">8 — High compression</option>
+            <option value="9">9 — Highest standard compression</option>
+            <option value="9e">9e — Extreme compression (current default)</option>
+          </select>
+          <p class="hint">Higher levels can reduce archive size but usually take longer and use more memory.</p>
         </div>
-        <div class="field-group">
-          <label for="backup-passphrase-confirm">Confirm new passphrase</label>
-          <input id="backup-passphrase-confirm" type="password" autocomplete="new-password">
-        </div>
-        <label class="check"><input id="clear-backup-passphrase" type="checkbox"> Remove saved passphrase; future backups will be unencrypted</label>
+        <label class="check"><input id="clear-backup-passphrase" type="checkbox"> Remove saved passphrase</label>
         <label class="check"><input id="auto-eject" type="checkbox" checked> Eject each disc after it has been verified</label>
         <div class="form-actions"><button id="backup-settings-submit" type="submit" disabled>Save backup defaults</button></div>
         <p id="backup-settings-message" role="status" aria-live="polite"></p>
-        <p class="hint">The passphrase is saved unencrypted in <code>/config/backup-settings.json</code> (file mode 0600). Anyone who can read the config directory can decrypt backups. The app has no login and uses plain HTTP by default; only save it on a trusted network or behind protected HTTPS access. These defaults apply to new backups; recovery still requires each backup's original passphrase.</p>
+        <p class="hint">A saved passphrase is stored unencrypted in <code>/config/backup-settings.json</code> (file mode 0600); anyone who can read the config directory can decrypt passphrase-encrypted backups. The app has no login and uses plain HTTP by default; only save settings on a trusted network or behind protected HTTPS access.</p>
       </form>
       <section class="card" aria-labelledby="drive-settings-heading">
         <div class="card-heading">
@@ -921,7 +956,16 @@
     const tokenInput = document.querySelector('#telegram-token');
     const backupPassphrase = document.querySelector('#backup-passphrase');
     const backupPassphraseConfirm = document.querySelector('#backup-passphrase-confirm');
+    const backupPassphraseHint = document.querySelector('#backup-passphrase-hint');
+    const backupPassphraseStatus = document.querySelector('#backup-passphrase-status');
+    const generateBackupPassphrase = document.querySelector('#generate-backup-passphrase');
+    const copyBackupPassphrase = document.querySelector('#copy-backup-passphrase');
+    const showBackupPassphrase = document.querySelector('#show-backup-passphrase');
     const clearBackupPassphrase = document.querySelector('#clear-backup-passphrase');
+    const compressionLevel = document.querySelector('#compression-level');
+    const encryptionAlgorithm = document.querySelector('#encryption-algorithm');
+    const encryptionChangeWarning = document.querySelector('#encryption-change-warning');
+    const confirmEncryptionChange = document.querySelector('#confirm-encryption-change');
     const events = {
       backup_complete: document.querySelector('#event-backup-complete'),
       backup_failed: document.querySelector('#event-backup-failed'),
@@ -955,7 +999,15 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not load backup settings.');
         document.querySelector('#auto-eject').checked = result.auto_eject;
-        document.querySelector('#backup-passphrase-hint').textContent = result.has_passphrase
+        compressionLevel.value = result.compression_level;
+        encryptionAlgorithm.value = result.encryption_algorithm;
+        encryptionChangeWarning.hidden = !result.requires_encryption_reconfiguration;
+        confirmEncryptionChange.required = result.requires_encryption_reconfiguration;
+        backupPassphraseStatus.textContent = result.requires_encryption_reconfiguration
+          ? 'Review required' : result.has_passphrase ? 'Active' : 'Not set';
+        backupPassphraseStatus.className = 'status-pill ' + (
+          result.requires_encryption_reconfiguration || !result.has_passphrase ? 'error' : 'ready');
+        backupPassphraseHint.textContent = result.has_passphrase
           ? 'A passphrase is saved. Leave both fields blank to keep it, or enter and confirm a replacement.'
           : 'No passphrase is saved. Future backups will be unencrypted unless you set one.';
         backupPassphrase.placeholder = result.has_passphrase
@@ -964,10 +1016,63 @@
         backupSettingsSubmit.disabled = false;
         return true;
       } catch (error) {
+        backupPassphraseStatus.textContent = 'Unavailable';
+        backupPassphraseStatus.className = 'status-pill error';
+        backupPassphraseHint.textContent = 'Could not determine whether a passphrase is saved.';
         backupSettingsMessage.textContent = error.message;
         return false;
       }
     }
+    generateBackupPassphrase.addEventListener('click', () => {
+      try {
+        const letters = 'cbdefghijklnrtuvCBDEFGHIJKLNRTUV';
+        let passphrase;
+        do {
+          const bytes = crypto.getRandomValues(new Uint8Array(38));
+          passphrase = Array.from(bytes, byte => letters[byte % letters.length]).join('');
+        } while (!/[a-z]/.test(passphrase) || !/[A-Z]/.test(passphrase));
+        backupPassphrase.value = passphrase;
+        backupPassphraseConfirm.value = passphrase;
+        clearBackupPassphrase.checked = false;
+        backupSettingsMessage.textContent = 'Passphrase generated but not saved. Keep a separate copy before saving your settings.';
+      } catch (error) {
+        backupSettingsMessage.textContent = 'Could not generate a secure passphrase in this browser.';
+      }
+    });
+    copyBackupPassphrase.addEventListener('click', async () => {
+      const passphrase = backupPassphrase.value;
+      if (!passphrase) {
+        backupSettingsMessage.textContent = 'Enter or generate a passphrase before copying. Saved passphrases cannot be displayed.';
+        return;
+      }
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(passphrase);
+        } else {
+          const input = document.createElement('textarea');
+          input.value = passphrase;
+          input.readOnly = true;
+          input.style.position = 'fixed';
+          input.style.left = '-9999px';
+          document.body.appendChild(input);
+          try {
+            input.select();
+            if (!document.execCommand('copy')) throw new Error('Copy failed');
+          } finally {
+            input.remove();
+            copyBackupPassphrase.focus();
+          }
+        }
+        backupSettingsMessage.textContent = 'Passphrase copied. Store it securely and save backup defaults to apply it.';
+      } catch (error) {
+        backupSettingsMessage.textContent = 'Could not copy the passphrase. Use Show passphrases to copy it manually.';
+      }
+    });
+    showBackupPassphrase.addEventListener('change', () => {
+      const type = showBackupPassphrase.checked ? 'text' : 'password';
+      backupPassphrase.type = type;
+      backupPassphraseConfirm.type = type;
+    });
     settingsForm.addEventListener('submit', async event => {
       event.preventDefault();
       settingsSubmit.disabled = true;
@@ -1017,16 +1122,26 @@
           body: JSON.stringify({
             passphrase,
             clear_passphrase: clearBackupPassphrase.checked,
-            auto_eject: document.querySelector('#auto-eject').checked
+            auto_eject: document.querySelector('#auto-eject').checked,
+            compression_level: compressionLevel.value,
+            encryption_algorithm: encryptionAlgorithm.value,
+            confirm_encryption_change: confirmEncryptionChange.checked
           })
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not save backup settings.');
         backupPassphrase.value = '';
         backupPassphraseConfirm.value = '';
+        showBackupPassphrase.checked = false;
+        backupPassphrase.type = 'password';
+        backupPassphraseConfirm.type = 'password';
         clearBackupPassphrase.checked = false;
+        confirmEncryptionChange.checked = false;
         if (await loadBackupSettings()) backupSettingsMessage.textContent = result.message;
       } catch (error) {
+        backupPassphraseStatus.textContent = 'Unavailable';
+        backupPassphraseStatus.className = 'status-pill error';
+        backupPassphraseHint.textContent = 'Could not determine whether a passphrase is saved.';
         backupSettingsMessage.textContent = error.message;
       } finally {
         backupSettingsSubmit.disabled = false;
@@ -1301,9 +1416,13 @@
         const response = await apiFetch('/api/backup-settings', {cache: 'no-store'});
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not load backup settings.');
-        output.textContent = result.has_passphrase
-          ? 'Encryption is enabled. New backups will use the saved passphrase.'
-          : 'No saved encryption passphrase. New backups will be unencrypted.';
+        if (result.requires_encryption_reconfiguration) {
+          output.textContent = 'Public-key encryption was removed. Review and save your backup encryption settings before starting a backup.';
+        } else {
+          output.textContent = result.has_passphrase
+            ? `Encryption is enabled (${result.encryption_algorithm}). New backups will use the saved passphrase.`
+            : 'No saved encryption passphrase. New backups will be unencrypted.';
+        }
       } catch (error) {
         output.textContent = error.message;
       }

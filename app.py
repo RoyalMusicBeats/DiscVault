@@ -26,7 +26,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
-
 SOURCE = Path(os.environ.get("SOURCE_DIR", "/data"))
 WORK = Path(os.environ.get("WORK_DIR", "/temp"))
 CONFIG = Path(os.environ.get("CONFIG_DIR", "/config"))
@@ -36,6 +35,10 @@ PORT = int(os.environ.get("PORT", "3000"))
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 FAVICON = Path(__file__).with_name("favicon.ico").read_bytes()
 CAPACITIES = {"25": 25_000_000_000, "50": 50_000_000_000, "100": 100_000_000_000}
+COMPRESSION_LEVELS = tuple(str(level) for level in range(10)) + ("9e",)
+DEFAULT_COMPRESSION_LEVEL = "9e"
+ENCRYPTION_ALGORITHMS = ("AES128", "AES192", "AES256")
+DEFAULT_ENCRYPTION_ALGORITHM = "AES256"
 BURN_HEADROOM = 1024 * 1024
 ISO_OVERHEAD_RESERVE = 32 * 1024 * 1024
 TELEGRAM_EVENTS = ("backup_complete", "backup_failed", "recovery_complete", "recovery_failed",
@@ -660,11 +663,22 @@ def read_backup_settings(path):
         raise
     except (OSError, ValueError, UnicodeError) as exc:
         raise RuntimeError("Could not read the saved backup settings.") from exc
-    if (not isinstance(config, dict) or not isinstance(config.get("passphrase"), str)
+    if not isinstance(config, dict):
+        raise RuntimeError("Saved backup settings are invalid.")
+    compression_level = config.get("compression_level", DEFAULT_COMPRESSION_LEVEL)
+    encryption_algorithm = config.get("encryption_algorithm", DEFAULT_ENCRYPTION_ALGORITHM)
+    encryption_mode = config.get("encryption_mode", "passphrase")
+    if (not isinstance(config.get("passphrase"), str)
             or not isinstance(config.get("auto_eject"), bool)
+            or not isinstance(compression_level, str) or compression_level not in COMPRESSION_LEVELS
+            or not isinstance(encryption_algorithm, str)
+            or encryption_algorithm not in ENCRYPTION_ALGORITHMS
+            or not isinstance(encryption_mode, str) or encryption_mode not in ("passphrase", "openpgp")
             or any(char in config["passphrase"] for char in ("\n", "\r", "\x00"))):
         raise RuntimeError("Saved backup settings are invalid.")
-    return {"passphrase": config["passphrase"], "auto_eject": config["auto_eject"]}
+    return {"passphrase": config["passphrase"], "auto_eject": config["auto_eject"],
+            "compression_level": compression_level, "encryption_algorithm": encryption_algorithm,
+            "requires_encryption_reconfiguration": encryption_mode == "openpgp"}
 
 
 def write_backup_settings(config):
@@ -679,7 +693,10 @@ def load_backup_settings():
         try:
             config = read_backup_settings(CONFIG / "backup-settings.json")
         except FileNotFoundError:
-            return {"passphrase": "", "auto_eject": True, "saved": False}
+            return {"passphrase": "", "auto_eject": True,
+                    "compression_level": DEFAULT_COMPRESSION_LEVEL,
+                    "encryption_algorithm": DEFAULT_ENCRYPTION_ALGORITHM,
+                    "requires_encryption_reconfiguration": False, "saved": False}
         config["saved"] = True
         return config
 
@@ -690,18 +707,47 @@ def save_backup_settings(data):
         passphrase = data.get("passphrase")
         clear_passphrase = data.get("clear_passphrase")
         auto_eject = data.get("auto_eject")
+        compression_level = data.get("compression_level", current["compression_level"])
+        encryption_algorithm = data.get("encryption_algorithm", current["encryption_algorithm"])
         if (not isinstance(passphrase, str) or not isinstance(clear_passphrase, bool)
                 or not isinstance(auto_eject, bool)
+                or not isinstance(compression_level, str) or compression_level not in COMPRESSION_LEVELS
+                or not isinstance(encryption_algorithm, str)
+                or encryption_algorithm not in ENCRYPTION_ALGORITHMS
+                or data.get("encryption_mode", "passphrase") != "passphrase"
+                or (current["requires_encryption_reconfiguration"]
+                    and data.get("confirm_encryption_change") is not True)
                 or any(char in passphrase for char in ("\n", "\r", "\x00"))):
             raise ValueError("Invalid backup settings.")
         if passphrase and clear_passphrase:
             raise ValueError("Enter a new passphrase or remove the saved passphrase, not both.")
         passphrase = "" if clear_passphrase else passphrase or current["passphrase"]
-        write_backup_settings({"passphrase": passphrase, "auto_eject": auto_eject})
+        write_backup_settings({"passphrase": passphrase, "auto_eject": auto_eject,
+                               "compression_level": compression_level,
+                               "encryption_algorithm": encryption_algorithm})
 
 
 def public_backup_settings(config):
-    return {"auto_eject": config["auto_eject"], "has_passphrase": bool(config["passphrase"])}
+    return {"auto_eject": config["auto_eject"], "has_passphrase": bool(config["passphrase"]),
+            "compression_level": config["compression_level"],
+            "encryption_algorithm": config["encryption_algorithm"],
+            "requires_encryption_reconfiguration": config["requires_encryption_reconfiguration"]}
+
+
+def xz_compression_command(compression_level):
+    if not isinstance(compression_level, str) or compression_level not in COMPRESSION_LEVELS:
+        raise ValueError("Invalid xz compression level.")
+    return ["xz", f"-{compression_level}", "--threads=1", "--stdout"]
+
+
+def gpg_symmetric_encryption_command(encryption_algorithm):
+    if not isinstance(encryption_algorithm, str) or encryption_algorithm not in ENCRYPTION_ALGORITHMS:
+        raise ValueError("Invalid encryption algorithm.")
+    return [
+        "gpg", "--batch", "--yes", "--pinentry-mode", "loopback",
+        "--passphrase-fd", "3", "--symmetric", "--cipher-algo", encryption_algorithm,
+        "--compress-algo", "none", "--output", "-",
+    ]
 
 
 def send_telegram_message(config, text):
@@ -809,43 +855,42 @@ def read_disc_info():
     return {"available_bytes": available, "media": media.group(1).strip(), "overwrite": overwrite}
 
 
-def create_archive(destination, passphrase, snapshot=None, chain=None, set_id=None):
+def create_archive(destination, passphrase, snapshot=None, chain=None, set_id=None,
+                   compression_level=DEFAULT_COMPRESSION_LEVEL,
+                   encryption_algorithm=DEFAULT_ENCRYPTION_ALGORITHM):
+    use_passphrase = bool(passphrase)
     # Keep intermediate plaintext out of the work directory when encryption is enabled.
     commands = [
         ["tar", "--create", "--file=-", "--acls", "--xattrs", "--numeric-owner", "-C", str(SOURCE), "."],
-        ["xz", "-9e", "--threads=1", "--stdout"],
+        xz_compression_command(compression_level),
     ]
     if snapshot is not None:
         commands[0][1:1] = ["--format=pax", f"--listed-incremental={snapshot}"]
-    if passphrase:
-        commands.append([
-            "gpg", "--batch", "--yes", "--pinentry-mode", "loopback",
-            "--passphrase-fd", "3", "--symmetric", "--cipher-algo", "AES256",
-            "--compress-algo", "none", "--output", "-",
-        ])
+    if use_passphrase:
+        commands.append(gpg_symmetric_encryption_command(encryption_algorithm))
     processes = []
     with tempfile.TemporaryFile() as errors, open(destination, "wb") as output:
         read_fd = write_fd = None
         try:
-            if passphrase:
+            if use_passphrase:
                 read_fd, write_fd = os.pipe()
             previous = None
             for index, command in enumerate(commands):
                 last = index == len(commands) - 1
                 # gpg reads the passphrase through a separate inherited descriptor.
-                if last and passphrase:
+                if last and use_passphrase:
                     command[command.index("3")] = str(read_fd)
                 proc = subprocess.Popen(
                     command, stdin=(subprocess.PIPE if snapshot is not None and index == 1
                                     else previous.stdout if previous else subprocess.DEVNULL),
                     stdout=output if last else subprocess.PIPE, stderr=errors,
-                    pass_fds=(read_fd,) if last and passphrase else (),
+                    pass_fds=(read_fd,) if last and use_passphrase else (),
                 )
                 processes.append(proc)
                 if previous and not (snapshot is not None and index == 1):
                     previous.stdout.close()
                 previous = proc
-            if passphrase:
+            if use_passphrase:
                 os.close(read_fd)
                 read_fd = None
                 with os.fdopen(write_fd, "wb") as secret:
@@ -1006,7 +1051,8 @@ def wait_for_disc(number, total, image_size, reason=""):
 
 
 def backup(capacity, passphrase, set_id=None, notify=False, history_id=None, auto_eject=False,
-           incremental_mode="full", base_id=None):
+           incremental_mode="full", base_id=None, compression_level=DEFAULT_COMPRESSION_LEVEL,
+           encryption_algorithm=DEFAULT_ENCRYPTION_ALGORITHM):
     global overwrite_ok
     set_id = set_id or default_set_id()
     overwrite_ok = True
@@ -1046,13 +1092,17 @@ def backup(capacity, passphrase, set_id=None, notify=False, history_id=None, aut
                 update(phase="Scanning source", message="Checking file types and hashing the source for incremental backup.")
                 source_hashes = {}
                 source_entries = source_inventory(source_hashes)
-            name = (CHAIN_NAME if chain is not None else "backup.tar.xz") + (".gpg" if passphrase else "")
+            encrypted = bool(passphrase)
+            name = (CHAIN_NAME if chain is not None else "backup.tar.xz") + (".gpg" if encrypted else "")
             archive = root / name
-            update(phase="Compressing", message="Creating the archive with maximum xz compression. This can take a long time.")
+            update(phase="Compressing",
+                   message=f"Creating the archive with xz compression level {compression_level}.")
             if chain is None:
-                create_archive(archive, passphrase)
+                create_archive(archive, passphrase, compression_level=compression_level,
+                               encryption_algorithm=encryption_algorithm)
             else:
-                create_archive(archive, passphrase, snapshot, chain, set_id)
+                create_archive(archive, passphrase, snapshot, chain, set_id, compression_level,
+                               encryption_algorithm)
             update(phase="Checking archive", message="Calculating the archive SHA-256.")
             archive_hash = digest_file(archive, progress=True, cancellable=True)
             archive_size = archive.stat().st_size
@@ -1251,7 +1301,11 @@ def decrypt_recovery_archive(archive, archive_name, passphrase, root, index):
     if not archive_name.endswith(".gpg"):
         return archive
     if not passphrase:
-        raise RuntimeError("This archive is encrypted; restart recovery with its passphrase.")
+        raise RuntimeError(
+            "This archive is encrypted. Symmetric backups require their original passphrase; "
+            "OpenPGP recipient backups must be decrypted with GnuPG and the matching private key "
+            "(for example, on a host with the YubiKey connected)."
+        )
     update(phase="Decrypting", message="Decrypting the verified archive.")
     plain = root / f"decrypted-{index}.tar.xz"
     with open(plain, "wb") as output:
@@ -1259,6 +1313,11 @@ def decrypt_recovery_archive(archive, archive_name, passphrase, root, index):
             ["gpg", "--batch", "--yes", "--pinentry-mode", "loopback",
              "--passphrase-fd", "0", "--decrypt", str(archive)],
             input=(passphrase + "\n").encode("utf-8"), stdout=output, stderr=subprocess.PIPE,
+        )
+    if result.returncode and b"No secret key" in result.stderr:
+        raise RuntimeError(
+            "No matching OpenPGP private key is available in the app container. "
+            "Decrypt this archive with GnuPG on a host that can access the private key."
         )
     if result.returncode:
         raise RuntimeError("Decryption failed. Check the passphrase and try again.")
@@ -1858,11 +1917,18 @@ class Handler(BaseHTTPRequestHandler):
             notify = data.get("notify_telegram", True)
             if self.path == "/api/backup":
                 backup_settings = load_backup_settings()
+                if backup_settings["requires_encryption_reconfiguration"]:
+                    self.json_response(409, {"error": "Public-key encryption was removed. Review and save your backup encryption settings before starting a backup."})
+                    return
                 passphrase = backup_settings["passphrase"]
                 auto_eject = backup_settings["auto_eject"]
+                compression_level = backup_settings["compression_level"]
+                encryption_algorithm = backup_settings["encryption_algorithm"]
             else:
                 passphrase = data.get("passphrase", "")
                 auto_eject = data.get("auto_eject", True)
+                compression_level = DEFAULT_COMPRESSION_LEVEL
+                encryption_algorithm = DEFAULT_ENCRYPTION_ALGORITHM
             incremental_mode = data.get("incremental_mode", "full")
             base_id = data.get("incremental_base_id")
             selected_paths = expected_hash = None
@@ -1918,10 +1984,12 @@ class Handler(BaseHTTPRequestHandler):
                          job_log=[{"time": history_time(), "phase": "Starting",
                                    "message": f"Starting {job_type}."}])
         try:
-            target, args = ((backup, ((capacity, passphrase, set_id, notify, history_id, auto_eject)
+            target, args = ((backup, ((capacity, passphrase, set_id, notify, history_id, auto_eject,
+                                      "full", None, compression_level, encryption_algorithm)
                                      if incremental_mode == "full" else
                                      (capacity, passphrase, set_id, notify, history_id, auto_eject,
-                                      incremental_mode, base_id))) if job_type == "backup"
+                                     incremental_mode, base_id, compression_level,
+                                     encryption_algorithm))) if job_type == "backup"
                             else (recover, (passphrase, notify, selected_paths, expected_hash)
                                   if selected_paths is not None else (passphrase, notify)))
             threading.Thread(target=target, args=args, daemon=True).start()
