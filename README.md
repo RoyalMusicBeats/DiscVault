@@ -44,13 +44,13 @@ You need Linux, Docker with Compose, a compatible Blu-ray writer, and blank BD-R
    PUID="$(id -u)" PGID="$(stat -c '%g' /dev/sr0)" docker compose -f compose.yaml up -d
    ```
 
-3. Open <http://localhost:3000>. In **Settings**, optionally save a persistent encryption passphrase and choose whether verified discs eject automatically. New backups use the saved passphrase; with none saved, they are unencrypted. Insert a blank disc, choose a size limit, and start the backup.
+3. Open <http://localhost:3000>. In **Settings**, optionally save a passphrase, choose an AES algorithm and compression level, and choose whether verified discs eject automatically. AES-256 and xz `-9e` are the defaults; with no saved passphrase, backups are unencrypted. Insert a blank disc, choose a size limit, and start the backup.
 
 Set `PUID` and `PGID` to numeric IDs to run the app as that host user and group, so files it creates are owned by the configured user. Set both or leave both unset; when unset, the image retains its existing root-user behavior. The configured user must be able to write to `temp`, `config`, and `recovery`, read the source, and access the optical drive. In particular, choose a `PGID` that grants access to the host drive; the files created by the app are owned by `PUID`.
 
 The example pulls the published image and exposes port 3000 on all host interfaces. The repository's [docker-compose.yml](docker-compose.yml) instead builds locally; edit its drive and mounts before running `docker compose -f docker-compose.yml up --build -d`. If host port 3000 is occupied, set `HOST_PORT` (for example, `HOST_PORT=3001`).
 
-**Security:** The app has no login, and HTTP does not protect credentials or passphrases. Never expose it to the internet; use a trusted network, firewall, SSH tunnel, or secured HTTPS proxy with access controls. Protect the source, temp, config, and recovery directories. The persistent backup passphrase is stored unencrypted in `config/backup-settings.json` with mode 0600; anyone who can read the config directory can decrypt backups. The config database contains unencrypted filenames, including for encrypted backups; Telegram tokens are also stored unencrypted. Keep a separate copy of the passphrase: without it, encrypted backups cannot be recovered.
+**Security:** The app has no login, and HTTP does not protect credentials or passphrases. Never expose it to the internet; use a trusted network, firewall, SSH tunnel, or secured HTTPS proxy with access controls. Protect the source, temp, config, and recovery directories. The persistent backup passphrase is stored unencrypted in `config/backup-settings.json` with mode 0600; anyone who can read the config directory can decrypt passphrase-encrypted backups. The config database contains unencrypted filenames, including for encrypted backups; Telegram tokens are also stored unencrypted. Keep a separate copy of the passphrase: without it, encrypted backups cannot be recovered.
 
 ## Backup and recovery
 

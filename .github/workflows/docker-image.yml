@@ -42,21 +42,59 @@ jobs:
           curl --fail --silent --show-error "http://127.0.0.1:$port/api/status" |
             python3 -c 'import json, sys; status = json.load(sys.stdin); assert status["running"] is False and status["phase"] == "Idle"'
           curl --fail --silent --show-error "http://127.0.0.1:$port/api/backup-settings" |
-            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": True, "has_passphrase": False}'
+            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": True, "has_passphrase": False, "compression_level": "9e", "encryption_algorithm": "AES256", "requires_encryption_reconfiguration": False}'
+          docker exec "$container" python -c \
+            'import app; assert app.xz_compression_command("3") == ["xz", "-3", "--threads=1", "--stdout"]; assert app.xz_compression_command("9e")[1] == "-9e"; assert all(app.gpg_symmetric_encryption_command(algorithm)[app.gpg_symmetric_encryption_command(algorithm).index("--cipher-algo") + 1] == algorithm for algorithm in ("AES128", "AES192", "AES256"))'
+          docker exec -i "$container" python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import tempfile
+          import app
+          with tempfile.TemporaryDirectory() as directory:
+              app.CONFIG = Path(directory)
+              path = app.CONFIG / "backup-settings.json"
+              path.write_text(json.dumps({"passphrase": "", "auto_eject": True,
+                                          "encryption_mode": "openpgp"}))
+              assert app.load_backup_settings()["requires_encryption_reconfiguration"]
+              data = {"passphrase": "", "clear_passphrase": False, "auto_eject": True}
+              try:
+                  app.save_backup_settings(data)
+                  raise AssertionError("Expected explicit confirmation")
+              except ValueError:
+                  pass
+              app.save_backup_settings({**data, "confirm_encryption_change": True})
+              assert not app.load_backup_settings()["requires_encryption_reconfiguration"]
+              assert "encryption_mode" not in json.loads(path.read_text())
+          PY
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --header 'Content-Type: application/json' \
+            --data '{"passphrase":"","clear_passphrase":false,"auto_eject":true,"compression_level":"9e","encryption_algorithm":"AES256","encryption_mode":"openpgp"}' \
+            "http://127.0.0.1:$port/api/backup-settings")
+          test "$status" = 400
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --header 'Content-Type: application/json' \
+            --data '{"passphrase":"","clear_passphrase":false,"auto_eject":true,"compression_level":"10","encryption_algorithm":"AES256"}' \
+            "http://127.0.0.1:$port/api/backup-settings")
+          test "$status" = 400
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --header 'Content-Type: application/json' \
+            --data '{"passphrase":"","clear_passphrase":false,"auto_eject":true,"compression_level":"3","encryption_algorithm":"AES512"}' \
+            "http://127.0.0.1:$port/api/backup-settings")
+          test "$status" = 400
           curl --fail --silent --show-error \
             --header 'Content-Type: application/json' \
-            --data '{"passphrase":"smoke-test-passphrase","clear_passphrase":false,"auto_eject":false}' \
+            --data '{"passphrase":"smoke-test-passphrase","clear_passphrase":false,"auto_eject":false,"compression_level":"3","encryption_algorithm":"AES128"}' \
             "http://127.0.0.1:$port/api/backup-settings" >/dev/null
           curl --fail --silent --show-error "http://127.0.0.1:$port/api/backup-settings" |
-            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": False, "has_passphrase": True}'
+            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": False, "has_passphrase": True, "compression_level": "3", "encryption_algorithm": "AES128", "requires_encryption_reconfiguration": False}'
           docker exec "$container" python -c \
             'import pathlib, stat; assert stat.S_IMODE(pathlib.Path("/tmp/backup-settings.json").stat().st_mode) == 0o600'
           curl --fail --silent --show-error \
             --header 'Content-Type: application/json' \
-            --data '{"passphrase":"","clear_passphrase":true,"auto_eject":true}' \
+            --data '{"passphrase":"","clear_passphrase":true,"auto_eject":true,"compression_level":"9e","encryption_algorithm":"AES256"}' \
             "http://127.0.0.1:$port/api/backup-settings" >/dev/null
           curl --fail --silent --show-error "http://127.0.0.1:$port/api/backup-settings" |
-            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": True, "has_passphrase": False}'
+            python3 -c 'import json, sys; settings = json.load(sys.stdin); assert settings == {"auto_eject": True, "has_passphrase": False, "compression_level": "9e", "encryption_algorithm": "AES256", "requires_encryption_reconfiguration": False}'
           docker run --rm --tmpfs /ownership-check:rw,mode=777 \
             --env PUID=65534 --env PGID=65534 "$IMAGE" python -c \
             'import os, pathlib; p = pathlib.Path("/ownership-check/output"); p.write_text("ok"); s = p.stat(); assert (os.getuid(), os.getgid(), s.st_uid, s.st_gid) == (65534, 65534, 65534, 65534)'
